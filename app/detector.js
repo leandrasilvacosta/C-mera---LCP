@@ -23,7 +23,7 @@ const TAMANHO_MINIMO_RECORTE = 40;
 
 // Carrega os três modelos ao mesmo tempo
 // Versão deste arquivo (aparece no console do navegador para conferir se a atualização chegou)
-export const VERSAO_DETECTOR = '7';
+export const VERSAO_DETECTOR = '8';
 console.info('LCP detector versão', VERSAO_DETECTOR);
 
 // Escolhe onde a IA faz as contas.
@@ -58,10 +58,10 @@ export async function carregarModelos() {
   ]);
 }
 
-// Procura rostos numa imagem (canvas) e diz se achou algum confiável
-async function achouRosto(imagem) {
+// Procura rostos numa imagem e devolve a maior confiança encontrada (0 a 1)
+async function maiorRosto(imagem) {
   const rostos = await modeloRosto.estimateFaces(imagem, false);
-  return rostos.some((r) => Number(r.probability?.[0] ?? r.probability) >= LIMIAR_ROSTO);
+  return rostos.reduce((maior, r) => Math.max(maior, Number(r.probability?.[0] ?? r.probability) || 0), 0);
 }
 
 // Recorta um pedaço da foto, com uma margem em volta
@@ -79,33 +79,34 @@ function recortar(canvas, [x, y, largura, altura]) {
   return recorte;
 }
 
-// Retorna true se houver o ROSTO de alguém na foto
-// Retorna true se houver o ROSTO de uma PESSOA na foto.
-// Para bloquear, as duas IAs precisam concordar:
-//   - o COCO-SSD precisa achar uma PESSOA, e
-//   - o BlazeFace precisa achar um ROSTO dentro dessa pessoa.
-// Assim, a cabeça de uma cobra ou de um animal (que tem olhos e "parece rosto")
-// não bloqueia mais a foto, e uma mão segurando uma flor também passa.
-export async function temRosto(canvas) {
+// Diz se há o ROSTO de uma PESSOA na foto.
+// Para bloquear, as duas IAs precisam ter MUITA certeza:
+//   - o COCO-SSD acha uma pessoa (65% ou mais), e
+//   - o BlazeFace acha um rosto dentro dela (90% ou mais).
+// Se a foto for claramente de um animal (probAnimal alto), a exigência sobe ainda mais.
+// Retorna { bloquear, motivo } para o app poder mostrar o diagnóstico.
+export async function temRosto(canvas, probAnimal = 0) {
+  const ehAnimalClaro = probAnimal >= 0.5;
+  const minimoPessoa = ehAnimalClaro ? 0.85 : 0.65;
+  const minimoRosto = ehAnimalClaro ? 0.97 : 0.9;
+
   const pessoas = (await modeloPessoa.detect(canvas)).filter(
-    (d) => d.class === 'person' && d.score >= LIMIAR_PESSOA
+    (d) => d.class === 'person' && d.score >= minimoPessoa
   );
-  if (!pessoas.length) return false; // nenhuma pessoa: pode seguir
+  if (!pessoas.length) return { bloquear: false, motivo: 'nenhuma pessoa' };
 
   for (const pessoa of pessoas) {
     const [, , largura, altura] = pessoa.bbox;
     if (largura < TAMANHO_MINIMO_RECORTE || altura < TAMANHO_MINIMO_RECORTE) continue;
-    if (await achouRosto(recortar(canvas, pessoa.bbox))) return true;
+    const rosto = await maiorRosto(recortar(canvas, pessoa.bbox));
+    if (rosto >= minimoRosto) {
+      return {
+        bloquear: true,
+        motivo: `pessoa ${Math.round(pessoa.score * 100)}% · rosto ${Math.round(rosto * 100)}%`,
+      };
+    }
   }
-
-  // Pessoa ocupando quase a foto toda (selfie bem de perto): confere a foto inteira
-  const fotoInteira = pessoas.some(
-    (p) => p.bbox[2] * p.bbox[3] >= canvas.width * canvas.height * 0.5
-  );
-  if (fotoInteira && (await achouRosto(canvas))) return true;
-
-  // Pessoa sem rosto aparecendo (só mão, braço...): pode seguir
-  return false;
+  return { bloquear: false, motivo: 'pessoa sem rosto' };
 }
 
 // Lê as chances das 1000 categorias do modelo, de forma segura:

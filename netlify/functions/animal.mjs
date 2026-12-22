@@ -1,4 +1,10 @@
-const MODELO = process.env.IA_MODELO || 'gemini-2.5-flash';
+const MODELOS = [
+  process.env.IA_MODELO,
+  'gemini-flash-latest',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3-flash-preview',
+].filter((m, i, lista) => m && lista.indexOf(m) === i);
 const TAMANHO_MAXIMO = 4 * 1024 * 1024; // 4 MB por foto
 
 const INSTRUCOES = `Você é um zoólogo especialista e trabalha para um aplicativo brasileiro.
@@ -61,32 +67,47 @@ export default async (requisicao) => {
 
   const base64 = Buffer.from(await foto.arrayBuffer()).toString('base64');
 
-  // Pergunta à IA
-  let resposta;
-  try {
-    resposta = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODELO}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': chave },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: INSTRUCOES },
-              { inline_data: { mime_type: foto.type || 'image/jpeg', data: base64 } },
-            ],
-          },
+  // Pergunta à IA, tentando os modelos em ordem
+  const corpo = JSON.stringify({
+    contents: [
+      {
+        parts: [
+          { text: INSTRUCOES },
+          { inline_data: { mime_type: foto.type || 'image/jpeg', data: base64 } },
         ],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
-      }),
-    });
-  } catch {
-    return responder({ erro: 'Não foi possível falar com a IA de animais.' }, 502);
+      },
+    ],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+  });
+
+  let resposta = null;
+  let ultimoErro = '';
+  for (const modelo of MODELOS) {
+    try {
+      resposta = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': chave },
+        body: corpo,
+      });
+    } catch {
+      return responder({ erro: 'Não foi possível falar com a IA de animais.' }, 502);
+    }
+    if (resposta.ok) break;
+
+    // Guarda a mensagem do Google (sem a chave) para mostrar no app
+    const textoErro = await resposta.text();
+    let mensagem = textoErro;
+    try { mensagem = JSON.parse(textoErro).error?.message || textoErro; } catch { /* texto puro */ }
+    ultimoErro = `${modelo}: ${resposta.status} ${String(mensagem).slice(0, 160)}`;
+    console.error('Gemini respondeu', ultimoErro);
+
+    // Modelo inexistente/aposentado: tenta o próximo. Outros erros: para aqui.
+    if (resposta.status !== 404) break;
   }
 
-  if (resposta.status === 429) return responder({ erro: 'Limite da IA de animais atingido. Tente mais tarde.' }, 429);
-  if (!resposta.ok) {
-    console.error('Gemini respondeu', resposta.status, await resposta.text());
-    return responder({ erro: `A IA de animais respondeu com erro ${resposta.status}.` }, 502);
+  if (!resposta?.ok) {
+    if (resposta?.status === 429) return responder({ erro: 'Limite diário da IA de animais atingido.' }, 429);
+    return responder({ erro: ultimoErro || 'Erro na IA de animais.' }, 502);
   }
 
   // Interpreta o JSON devolvido pela IA

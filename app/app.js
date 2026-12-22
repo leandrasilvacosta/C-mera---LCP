@@ -154,18 +154,21 @@ async function processarFoto(canvas) {
 
   ui.mostrarCarregando('Verificando a foto...');
   try {
-    if (await detector.temRosto(canvas)) {
+    // Analisa uma vez só e guarda (serve para o bloqueio, o modo automático e o resgate)
+    estado.analiseAnimal = await detector.analisarAnimal(canvas);
+
+    const rosto = await detector.temRosto(canvas, estado.analiseAnimal.probAnimal);
+    if (rosto.bloquear) {
+      console.info('LCP: foto bloqueada por rosto:', rosto.motivo);
       ui.esconderCarregando();
       ui.mostrarBloqueio(); // foto descartada: não é enviada nem salva
+      const detalhe = document.getElementById('bloqueio-detalhe');
+      if (detalhe) detalhe.textContent = `(${rosto.motivo})`;
       return;
     }
 
     estado.canvasAtual = canvas;
     estado.blobAtual = await camera.canvasParaBlob(canvas);
-
-    // Analisa uma vez só e guarda (serve para o modo automático e para o resgate)
-    ui.mostrarCarregando('Analisando a foto...');
-    estado.analiseAnimal = await detector.analisarAnimal(canvas);
 
     await identificar(estado.modo); // 'auto', 'planta' ou 'animal'
   } catch (erro) {
@@ -317,7 +320,10 @@ async function resultadoAnimal() {
     return await montarResultadoAnimalIA(ia);
   } catch (erro) {
     console.warn('LCP: IA de animais indisponível, usando a IA do celular.', erro);
-    return resultadoAnimalLocal();
+    const local = await resultadoAnimalLocal();
+    // Mostra por que a IA completa não respondeu (ajuda a achar o problema)
+    local.subtitulo = `${local.subtitulo || ''} · IA completa indisponível: ${erro.message}`;
+    return local;
   }
 }
 
@@ -576,7 +582,7 @@ async function iniciar() {
   registrarServiceWorker();
   abrirCamera(); // abre direto na câmera
 
-  ui.mostrarCarregando(`Preparando o LCP... `);
+  ui.mostrarCarregando(`Preparando o LCP (versão ${detector.VERSAO_DETECTOR})...`);
   try {
     await detector.carregarModelos();
     estado.modelosProntos = true;
