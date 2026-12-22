@@ -75,11 +75,22 @@ function textoConfianca(valor) {
     : `${pct}% de confiança`;
 }
 
-function preencherResumo(seletorTexto, seletorLink, resumo) {
-  $(seletorTexto).textContent = resumo?.texto || '';
-  const link = $(seletorLink);
-  link.hidden = !resumo?.link;
-  if (resumo?.link) link.href = resumo.link;
+// Preenche "Também conhecida como", "O que é", "Para que serve" e o link
+function preencherInfo(prefixo, info) {
+  const populares = $(`#${prefixo}-populares`);
+  populares.textContent = info.populares?.length ? `Também conhecida como: ${info.populares.join(', ')}` : '';
+  populares.hidden = !info.populares?.length;
+
+  $(`#${prefixo}-resumo-titulo`).hidden = !info.texto;
+  $(`#${prefixo}-resumo`).textContent = info.texto || '';
+
+  $(`#${prefixo}-extra`).hidden = !info.extraTexto;
+  $(`#${prefixo}-extra-titulo`).textContent = info.extraRotulo || '';
+  $(`#${prefixo}-extra-texto`).textContent = info.extraTexto || '';
+
+  const link = $(`#${prefixo}-link`);
+  link.hidden = !info.link;
+  if (info.link) link.href = info.link;
 }
 
 // ---------- Tela de resultado ----------
@@ -100,7 +111,14 @@ export function mostrarResultado(r, blob) {
   $('#res-alternativas').hidden = !r.alternativas?.length;
   $('#res-alternativas').open = false;
 
-  preencherResumo('#res-resumo', '#res-link', r.resumo);
+  preencherInfo('res', {
+    populares: r.populares,
+    texto: r.resumo?.texto,
+    extraRotulo: r.resumo?.extraRotulo,
+    extraTexto: r.resumo?.extraTexto,
+    link: r.resumo?.link,
+  });
+  
   $('#res-descricao').value = '';
   $('#btn-trocar-tipo').textContent =
     r.tipo === 'planta' ? 'Não é planta? Identificar como animal' : 'Não é animal? Identificar como planta';
@@ -133,6 +151,13 @@ export function mostrarDetalhe(foto) {
   $('#det-nome').textContent = foto.nome;
   $('#det-subtitulo').textContent = foto.subtitulo || '';
   $('#det-data').textContent = 'Salva em ' + new Date(foto.data).toLocaleString('pt-BR');
-  preencherResumo('#det-resumo', '#det-link', foto.resumo ? { texto: foto.resumo, link: foto.link } : null);
+  preencherInfo('det', {
+    populares: foto.populares,
+    texto: foto.resumo,
+    extraRotulo: foto.extraRotulo,
+    extraTexto: foto.extraTexto,
+    link: foto.link,
+  });
+  
   $('#det-descricao').value = foto.descricao || '';
 }

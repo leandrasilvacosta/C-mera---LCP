@@ -1,46 +1,146 @@
 
-const URL_RESUMO_PT = 'https://pt.wikipedia.org/api/rest_v1/page/summary/';
-const URL_API_EN = 'https://en.wikipedia.org/w/api.php';
+const API_PT = 'https://pt.wikipedia.org/w/api.php';
+const API_EN = 'https://en.wikipedia.org/w/api.php';
 
-// Busca o resumo de um artigo da Wikipédia em português
-async function resumoPt(titulo) {
+// Seções da Wikipédia que interessam em cada caso
+const SECOES_USOS = /^(usos?|utiliza|utilidade|aplica|propriedades|uso medicinal|medicin|culin|gastronom|import[aâ]ncia|cultivo|ornament|economia|comest)/i;
+const SECOES_ANIMAL = /^(habitat|distribui|comportamento|alimenta|dieta|ecologia|h[aá]bitos)/i;
+
+// Frases do texto que falam de uso (quando o artigo não tem uma seção própria)
+const FRASES_USO = /(usad[ao]s?|utilizad[ao]s?|empregad[ao]s?|cultivad[ao]s?|medicinal|comest[ií]ve|ornamental|culin[aá]ri|ch[aá]s?\b|tempero|aliment)/i;
+
+// ---------- Utilidades ----------
+async function consultar(api, parametros) {
+  const busca = new URLSearchParams({ format: 'json', origin: '*', ...parametros });
+  const resposta = await fetch(`${api}?${busca}`);
+  if (!resposta.ok) throw new Error('Wikipédia indisponível');
+  return resposta.json();
+}
+
+const primeiraPagina = (dados) => Object.values(dados.query?.pages || {})[0];
+
+// Corta o texto num ponto final, sem ultrapassar o limite
+function resumir(texto, maximo = 600) {
+  const limpo = texto.replace(/\s+/g, ' ').trim();
+  if (limpo.length <= maximo) return limpo;
+  const corte = limpo.slice(0, maximo);
+  const ponto = corte.lastIndexOf('. ');
+  return ponto > 150 ? corte.slice(0, ponto + 1) : corte + '…';
+}
+
+// Divide o texto do artigo em introdução e seções (== Título ==)
+function separarSecoes(texto) {
+  const partes = texto.split(/\n*={2,}\s*(.+?)\s*={2,}\n*/);
+  const secoes = [];
+  for (let i = 1; i < partes.length; i += 2) {
+    secoes.push({ titulo: partes[i], corpo: (partes[i + 1] || '').trim() });
+  }
+  return { introducao: (partes[0] || '').trim(), secoes };
+}
+
+// Junta o conteúdo das seções que combinam com o padrão
+function textoDasSecoes(secoes, padrao) {
+  return secoes
+    .filter((s) => padrao.test(s.titulo) && s.corpo)
+    .slice(0, 2)
+    .map((s) => s.corpo)
+    .join(' ');
+}
+
+// Procura até 3 frases que falem de uso da planta
+function frasesSobreUso(texto) {
+  const frases = texto.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/);
+  return frases.filter((f) => FRASES_USO.test(f)).slice(0, 3).join(' ');
+}
+
+// ---------- Busca do artigo ----------
+// Tenta cada termo pelo título exato; se nada der certo, usa a busca da Wikipédia
+async function acharTituloPt(termos) {
+  const validos = [...new Set(termos.filter(Boolean))];
+
+  for (const termo of validos) {
+    const dados = await consultar(API_PT, { action: 'query', redirects: '1', prop: 'pageprops', titles: termo });
+    const pagina = primeiraPagina(dados);
+    if (pagina?.pageid && pagina.pageprops?.disambiguation === undefined) return pagina.title;
+  }
+
+  for (const termo of validos) {
+    const dados = await consultar(API_PT, { action: 'query', list: 'search', srsearch: termo, srlimit: '1' });
+    const titulo = dados.query?.search?.[0]?.title;
+    if (titulo) return titulo;
+  }
+  return null;
+}
+
+// Lê o texto completo do artigo
+async function lerArtigo(titulo) {
+  const dados = await consultar(API_PT, {
+    action: 'query',
+    prop: 'extracts|info|pageprops',
+    explaintext: '1',
+    exsectionformat: 'wiki',
+    inprop: 'url',
+    redirects: '1',
+    titles: titulo,
+  });
+  const pagina = primeiraPagina(dados);
+  if (!pagina?.pageid || pagina.pageprops?.disambiguation !== undefined) return null;
+  return { titulo: pagina.title, texto: pagina.extract || '', link: pagina.fullurl || '' };
+}
+
+// ---------- Plantas e flores ----------
+// Retorna { titulo, texto, extraRotulo, extraTexto, link } ou null
+export async function infoPlanta(nomeCientifico, nomesPopulares = []) {
   try {
-    const resposta = await fetch(URL_RESUMO_PT + encodeURIComponent(titulo.replace(/ /g, '_')));
-    if (!resposta.ok) return null;
-    const dados = await resposta.json();
-    if (dados.type !== 'standard' || !dados.extract) return null;
+    const titulo = await acharTituloPt([nomeCientifico, ...nomesPopulares.slice(0, 2)]);
+    if (!titulo) return null;
+
+    const artigo = await lerArtigo(titulo);
+    if (!artigo) return null;
+
+    const { introducao, secoes } = separarSecoes(artigo.texto);
+    const usos = textoDasSecoes(secoes, SECOES_USOS) || frasesSobreUso(artigo.texto);
+
     return {
-      titulo: dados.title,
-      texto: dados.extract,
-      link: dados.content_urls?.mobile?.page || dados.content_urls?.desktop?.page || '',
+      titulo: artigo.titulo,
+      texto: resumir(introducao),
+      extraRotulo: 'Para que serve',
+      extraTexto: usos ? resumir(usos, 500) : '',
+      link: artigo.link,
     };
   } catch {
-    return null; // sem resumo não impede o resultado
+    return null; // sem descrição não impede o resultado
   }
 }
 
-// Plantas: o nome científico costuma ter artigo direto em português
-export function resumoPlanta(nomeCientifico) {
-  return nomeCientifico ? resumoPt(nomeCientifico) : null;
-}
-
-// Animais: o modelo dá o nome em inglês, então achamos o artigo equivalente em português
-export async function resumoAnimal(nomeIngles) {
+// ---------- Animais ----------
+// O modelo dá o nome em inglês: achamos o artigo equivalente em português
+export async function infoAnimal(nomeIngles) {
   try {
-    const parametros = new URLSearchParams({
+    const dados = await consultar(API_EN, {
       action: 'query',
-      format: 'json',
-      origin: '*',
       redirects: '1',
       prop: 'langlinks',
       lllang: 'pt',
       titles: nomeIngles,
     });
-    const resposta = await fetch(`${URL_API_EN}?${parametros}`);
-    const dados = await resposta.json();
-    const paginas = Object.values(dados.query?.pages || {});
-    const tituloPt = paginas[0]?.langlinks?.[0]?.['*'];
-    return tituloPt ? resumoPt(tituloPt) : null;
+    const tituloPt = primeiraPagina(dados)?.langlinks?.[0]?.['*'];
+    const titulo = tituloPt || (await acharTituloPt([nomeIngles]));
+    if (!titulo) return null;
+
+    const artigo = await lerArtigo(titulo);
+    if (!artigo) return null;
+
+    const { introducao, secoes } = separarSecoes(artigo.texto);
+    const habitat = textoDasSecoes(secoes, SECOES_ANIMAL);
+
+    return {
+      titulo: artigo.titulo,
+      texto: resumir(introducao),
+      extraRotulo: 'Habitat e comportamento',
+      extraTexto: habitat ? resumir(habitat, 500) : '',
+      link: artigo.link,
+    };
   } catch {
     return null;
   }

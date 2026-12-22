@@ -4,7 +4,7 @@ import { CONFIG } from './config.js';
 import * as camera from './camera.js';
 import * as detector from './detector.js';
 import { identificarPlanta } from './plantnet.js';
-import { resumoPlanta, resumoAnimal } from './wikipedia.js';
+import { infoPlanta, infoAnimal } from './wikipedia.js';
 import * as banco from './storage.js';
 import * as ui from './interface.js';
 
@@ -118,15 +118,18 @@ async function identificar(tipo, analise = null) {
       resultado = montarResultadoPlanta(lista);
       if (resultado.reconhecido) {
         ui.mostrarCarregando('Buscando descrição...');
-        resultado.resumo = await resumoPlanta(resultado.nomeCientifico);
-      }
+        resultado.resumo = await infoPlanta(resultado.nomeCientifico, resultado.todosNomes);
+        // Sem nome popular do Pl@ntNet: usa o título do artigo em português
+        if (resultado.resumo && resultado.nome === resultado.nomeCientifico) {
+          resultado.nome = resultado.resumo.titulo;
+        }
+            }
     } else {
       analise = analise || (await detector.analisarAnimal(estado.canvasAtual));
       resultado = montarResultadoAnimal(analise);
       if (resultado.reconhecido) {
         ui.mostrarCarregando('Buscando descrição...');
-        resultado.resumo = await resumoAnimal(resultado.nomeIngles);
-        if (resultado.resumo) resultado.nome = resultado.resumo.titulo; // nome em português
+        resultado.resumo = await infoAnimal(resultado.nomeIngles);        if (resultado.resumo) resultado.nome = resultado.resumo.titulo; // nome em português
       }
     }
 
@@ -157,7 +160,8 @@ function montarResultadoPlanta(lista) {
     reconhecido: true,
     nome: nomeDe(melhor),
     nomeCientifico: melhor.nomeCientifico,
-    subtitulo: [melhor.nomeCientifico, melhor.familia && `família ${melhor.familia}`].filter(Boolean).join(' · '),
+    todosNomes: melhor.nomesPopulares,
+    populares: melhor.nomesPopulares.slice(1, 5), // outros nomes, além do principal    subtitulo: [melhor.nomeCientifico, melhor.familia && `família ${melhor.familia}`].filter(Boolean).join(' · '),
     confianca: melhor.confianca,
     alternativas: outras.map((p) => ({ nome: nomeDe(p), confianca: p.confianca })),
   };
@@ -203,7 +207,9 @@ async function salvarResultado() {
       confianca: r.confianca || 0,
       resumo: r.resumo?.texto || '',
       link: r.resumo?.link || '',
-      descricao: $('#res-descricao').value.trim(),
+      populares: r.populares || [],
+      extraRotulo: r.resumo?.extraRotulo || '',
+      extraTexto: r.resumo?.extraTexto || '',      descricao: $('#res-descricao').value.trim(),
       imagem: estado.blobAtual,
     });
     ui.toast('Foto salva!');
