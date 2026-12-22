@@ -22,6 +22,10 @@ let modeloImagem = null;
 const TAMANHO_MINIMO_RECORTE = 40;
 
 // Carrega os três modelos ao mesmo tempo
+// Versão deste arquivo (aparece no console do navegador para conferir se a atualização chegou)
+export const VERSAO_DETECTOR = '5';
+console.info('LCP detector versão', VERSAO_DETECTOR);
+
 export async function carregarModelos() {
   [modeloRosto, modeloPessoa, modeloImagem] = await Promise.all([
     blazeface.load({ maxFaces: 10, scoreThreshold: LIMIAR_ROSTO }),
@@ -52,14 +56,17 @@ function recortar(canvas, [x, y, largura, altura]) {
 }
 
 // Retorna true se houver o ROSTO de alguém na foto
+// Retorna true se houver o ROSTO de uma PESSOA na foto.
+// Para bloquear, as duas IAs precisam concordar:
+//   - o COCO-SSD precisa achar uma PESSOA, e
+//   - o BlazeFace precisa achar um ROSTO dentro dessa pessoa.
+// Assim, a cabeça de uma cobra ou de um animal (que tem olhos e "parece rosto")
+// não bloqueia mais a foto, e uma mão segurando uma flor também passa.
 export async function temRosto(canvas) {
-  // 1. Rostos grandes ou próximos: procura na foto inteira
-  if (await achouRosto(canvas)) return true;
-
-  // 2. Rostos pequenos ou distantes: procura dentro de cada pessoa encontrada
   const pessoas = (await modeloPessoa.detect(canvas)).filter(
     (d) => d.class === 'person' && d.score >= LIMIAR_PESSOA
   );
+  if (!pessoas.length) return false; // nenhuma pessoa: pode seguir
 
   for (const pessoa of pessoas) {
     const [, , largura, altura] = pessoa.bbox;
@@ -67,35 +74,60 @@ export async function temRosto(canvas) {
     if (await achouRosto(recortar(canvas, pessoa.bbox))) return true;
   }
 
-  // Só mão, braço etc., sem rosto: a foto pode seguir
+  // Pessoa ocupando quase a foto toda (selfie bem de perto): confere a foto inteira
+  const fotoInteira = pessoas.some(
+    (p) => p.bbox[2] * p.bbox[3] >= canvas.width * canvas.height * 0.5
+  );
+  if (fotoInteira && (await achouRosto(canvas))) return true;
+
+  // Pessoa sem rosto aparecendo (só mão, braço...): pode seguir
   return false;
 }
 
-// Lê as chances das 1000 categorias do modelo.
-// ATENÇÃO: o MobileNet versão 2 já devolve chances prontas (que somam 1).
-// Aplicar softmax de novo deixava tudo quase igual, e por isso o app sempre
-// escolhia "cachorro" (o grupo com mais categorias). Aqui só aplicamos softmax
-// quando a saída ainda não é uma lista de chances.
-async function probabilidadesDaImagem(canvas) {
+// Lê as chances das 1000 categorias do modelo, de forma segura:
+// 1. Se a saída já for de chances (valores entre 0 e 1), só normaliza para somar 1.
+//    Nunca aplica a conta duas vezes (era isso que deixava tudo "cachorro").
+// 2. Se a saída for de pontuações (podem ser negativas), converte com softmax.
+// 3. Se o resultado vier "achatado" (todas as categorias quase iguais), a placa
+//    de vídeo do celular está calculando errado: troca para o processador (CPU)
+//    e analisa de novo. A troca vale para o resto do uso do app.
+async function lerChances(canvas) {
   const saida = modeloImagem.infer(canvas, false);
   const brutos = await saida.data();
 
-  let soma = 0;
   let minimo = Infinity;
+  let maximo = -Infinity;
+  let soma = 0;
   for (const v of brutos) {
-    soma += v;
     if (v < minimo) minimo = v;
+    if (v > maximo) maximo = v;
+    soma += v;
   }
-  const jaSaoChances = minimo >= 0 && Math.abs(soma - 1) < 0.05;
 
-  if (jaSaoChances) {
-    saida.dispose();
-    return brutos;
+  let valores;
+  if (minimo >= 0 && maximo <= 1 && soma > 0) {
+    valores = Float32Array.from(brutos, (v) => v / soma);
+  } else {
+    const chances = tf.softmax(saida);
+    valores = await chances.data();
+    chances.dispose();
   }
-  const chances = tf.softmax(saida);
-  const valores = await chances.data();
   saida.dispose();
-  chances.dispose();
+  return valores;
+}
+
+const maiorValor = (lista) => lista.reduce((m, v) => (v > m ? v : m), 0);
+
+async function probabilidadesDaImagem(canvas) {
+  let valores = await lerChances(canvas);
+
+  // Uma foto real sempre tem alguma categoria se destacando (acima de 3%)
+  if (maiorValor(valores) < 0.03 && tf.getBackend() !== 'cpu') {
+    console.warn('LCP: resultado achatado na placa de vídeo, trocando para CPU');
+    await tf.setBackend('cpu');
+    await tf.ready();
+    valores = await lerChances(canvas);
+  }
   return valores;
 }
 

@@ -331,7 +331,10 @@ function montarResultadoAnimal(analise) {
   const { grupo, especies, probAnimal } = analise;
   const [melhor] = especies || [];
 
-  if (!grupo || !melhor || probAnimal < LIMIAR_MINIMO_ANIMAL) {
+  // Proteção: se nenhuma categoria se destaca, a IA está "chutando" (não mostra resultado errado)
+  const semDestaque = !melhor || melhor.confianca < 0.05;
+
+  if (!grupo || semDestaque || probAnimal < LIMIAR_MINIMO_ANIMAL) {
     return {
       tipo: 'animal',
       reconhecido: false,
@@ -515,7 +518,7 @@ async function iniciar() {
   registrarServiceWorker();
   abrirCamera(); // abre direto na câmera
 
-  ui.mostrarCarregando('Preparando o LCP...');
+  ui.mostrarCarregando(`Preparando o LCP (versão ${detector.VERSAO_DETECTOR})...`);
   try {
     await detector.carregarModelos();
     estado.modelosProntos = true;
