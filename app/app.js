@@ -20,22 +20,54 @@ const estado = {
   idDetalhe: null,
 };
 
-// ---------- Câmera ----------
-async function abrirCamera() {
+// ---------- Câmera e permissão ----------
+function mostrarPainelPermissao(bloqueada) {
+  $('#permissao-bloqueada').hidden = !bloqueada;
+  $('#btn-permitir').textContent = bloqueada ? 'Já liberei, tentar de novo' : 'Permitir câmera';
+  $('#painel-permissao').hidden = false;
+}
+
+function esconderPainelPermissao() {
+  $('#painel-permissao').hidden = true;
+}
+
+// Consulta se a câmera está liberada, bloqueada ou ainda não foi pedida
+async function estadoPermissao() {
   try {
-    await camera.iniciarCamera(video);
-    ui.avisoCamera('');
-  } catch (erro) {
-    console.error(erro);
-    const negado = erro.name === 'NotAllowedError';
-    ui.avisoCamera(
-      negado
-        ? 'Permita o acesso à câmera nas configurações do navegador. Você também pode escolher uma foto da galeria.'
-        : erro.message || 'Não foi possível abrir a câmera.'
-    );
+    const status = await navigator.permissions.query({ name: 'camera' });
+    // Se a pessoa liberar nas configurações, a câmera abre sozinha
+    status.onchange = () => {
+      if (status.state === 'granted' && ui.telaAtual() === 'tela-camera') ligarCamera();
+    };
+    return status.state; // 'granted' | 'prompt' | 'denied'
+  } catch {
+    return 'prompt'; // navegadores que não informam o estado (ex.: Safari)
   }
 }
 
+async function ligarCamera() {
+  try {
+    await camera.iniciarCamera(video);
+    esconderPainelPermissao();
+    ui.avisoCamera('');
+  } catch (erro) {
+    console.error(erro);
+    if (erro.name === 'NotAllowedError') {
+      mostrarPainelPermissao((await estadoPermissao()) === 'denied');
+    } else {
+      ui.avisoCamera(erro.message || 'Não foi possível abrir a câmera.');
+    }
+  }
+}
+
+// Ao abrir o app: pede a câmera na hora (o navegador mostra o pedido de permissão)
+async function abrirCamera() {
+  if ((await estadoPermissao()) === 'denied') {
+    mostrarPainelPermissao(true);
+    return;
+  }
+  await ligarCamera();
+}
 // Liga a câmera só quando a tela da câmera está visível
 ui.aoTrocarTela((id) => {
   if (id === 'tela-camera') abrirCamera();
@@ -284,6 +316,8 @@ function registrarEventos() {
 
   // Aviso de pessoa
   $('#btn-fechar-bloqueio').addEventListener('click', ui.esconderBloqueio);
+    // Botão do painel de permissão
+  $('#btn-permitir').addEventListener('click', ligarCamera);
 
   // Desliga a câmera quando o app vai para segundo plano
   document.addEventListener('visibilitychange', () => {

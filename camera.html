@@ -28,6 +28,17 @@
     </header>
 
     <p id="aviso-camera" class="aviso" hidden></p>
+        <div id="painel-permissao" class="painel-permissao" hidden>
+      <div class="icone-grande">📷</div>
+      <h2>Permita o acesso à câmera</h2>
+      <p>O LCP precisa da câmera para identificar plantas, flores e animais. Suas fotos ficam só no seu aparelho.</p>
+      <button id="btn-permitir" class="btn primario">Permitir câmera</button>
+      <p id="permissao-bloqueada" class="permissao-ajuda" hidden>
+        A câmera está bloqueada para o LCP. Para liberar:<br>
+        <strong>No navegador:</strong> toque no ícone ao lado do endereço → Permissões → Câmera → Permitir.<br>
+        <strong>No app instalado:</strong> segure o ícone do LCP → Informações do app → Permissões → Câmera → Permitir.
+      </p>
+    </div>
 
     <div class="modos" role="group" aria-label="O que você vai fotografar">
       <button class="modo ativo" data-modo="auto">Automático</button>
