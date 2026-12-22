@@ -1,4 +1,3 @@
-
 export const ULTIMA_CLASSE_ANIMAL = 397;
 
 // Nome em inglês de cada classe (posição = número da classe)

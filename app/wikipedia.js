@@ -1,6 +1,3 @@
-// ===== Módulo da Wikipédia: informações da espécie em português =====
-// Busca o artigo, separa "O que é" (resumo) e "Para que serve" (usos)
-// ou "Habitat e comportamento" (animais). Só o nome é enviado, nunca a foto.
 
 const API_PT = 'https://pt.wikipedia.org/w/api.php';
 const API_EN = 'https://en.wikipedia.org/w/api.php';
@@ -56,6 +53,23 @@ function frasesSobreUso(texto) {
   return frases.filter((f) => FRASES_USO.test(f)).slice(0, 3).join(' ');
 }
 
+// ---------- Nome popular ----------
+// Nome científico tem duas palavras latinas, sem acento e sem hífen (ex.: "Aloe vera", "Panthera leo")
+function pareceNomeCientifico(titulo) {
+  return /^[A-Z][a-z]+ [a-z]+$/.test(titulo);
+}
+
+// Tira o nome popular do artigo: "A babosa (Aloe vera) é..." → "Babosa"
+function extrairNomePopular(introducao, titulo) {
+  const achado = introducao.match(/^\s*(?:O|A|Os|As)\s+([^(,.;:]{2,40}?)\s*[(,]/);
+  if (achado && !pareceNomeCientifico(achado[1].trim())) {
+    const nome = achado[1].trim();
+    return nome.charAt(0).toUpperCase() + nome.slice(1);
+  }
+  const semParenteses = titulo.replace(/\s*\(.*\)$/, '');
+  return pareceNomeCientifico(semParenteses) ? null : semParenteses;
+}
+
 // ---------- Busca do artigo ----------
 // Tenta cada termo pelo título exato; se nada der certo, usa a busca da Wikipédia
 async function acharTituloPt(termos) {
@@ -107,6 +121,7 @@ export async function infoPlanta(nomeCientifico, nomesPopulares = []) {
     return {
       titulo: artigo.titulo,
       texto: resumir(introducao),
+      nomePopular: extrairNomePopular(introducao, artigo.titulo),
       extraRotulo: 'Para que serve',
       extraTexto: usos ? resumir(usos, 500) : '',
       link: artigo.link,
@@ -147,6 +162,7 @@ export async function infoAnimal(nomeIngles, artigoGrupo) {
     return {
       titulo: artigo.titulo,
       texto: resumir(introducao),
+      nomePopular: extrairNomePopular(introducao, artigo.titulo),
       extraRotulo: 'Habitat e comportamento',
       extraTexto: habitat ? resumir(habitat, 500) : '',
       link: artigo.link,

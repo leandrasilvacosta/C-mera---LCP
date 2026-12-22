@@ -1,6 +1,5 @@
-
+// ===== Controlador principal do LCP =====
 // Liga a interface aos módulos de câmera, IA, APIs e armazenamento.
-import { CONFIG } from './config.js';
 import * as camera from './camera.js';
 import * as detector from './detector.js';
 import { identificarPlanta } from './plantnet.js';
@@ -11,24 +10,47 @@ import * as ui from './interface.js';
 const { $ } = ui;
 const video = $('#video');
 
+// ---------- Ajustes da identificação ----------
+// Modo automático: a partir desta chance (somando todos os animais), a foto é tratada como animal
+const LIMIAR_AUTO_ANIMAL = 0.3;
+// Se o Pl@ntNet não achar nada e houver pelo menos esta chance de animal, tenta como animal
+const LIMIAR_RESGATE_ANIMAL = 0.12;
+// Abaixo desta chance total de animal, o modo Animal diz que não identificou
+const LIMIAR_MINIMO_ANIMAL = 0.15;
+
 const estado = {
   modo: 'auto',          // auto | planta | animal
   modelosProntos: false,
   canvasAtual: null,
   blobAtual: null,
   resultadoAtual: null,
+  analiseAnimal: null,   // guardada para não analisar a mesma foto duas vezes
   idDetalhe: null,
 };
 
+// Liga um evento só se o elemento existir na tela (evita erros de "null")
+function aoClicar(seletor, funcao) {
+  const elemento = $(seletor);
+  if (elemento) elemento.addEventListener('click', funcao);
+}
+
 // ---------- Câmera e permissão ----------
 function mostrarPainelPermissao(bloqueada) {
-  $('#permissao-bloqueada').hidden = !bloqueada;
-  $('#btn-permitir').textContent = bloqueada ? 'Já liberei, tentar de novo' : 'Permitir câmera';
-  $('#painel-permissao').hidden = false;
+  const painel = $('#painel-permissao');
+  if (!painel) {
+    ui.avisoCamera('Permita o acesso à câmera nas configurações do celular. Você também pode escolher uma foto da galeria.');
+    return;
+  }
+  const ajuda = $('#permissao-bloqueada');
+  if (ajuda) ajuda.hidden = !bloqueada;
+  const botao = $('#btn-permitir');
+  if (botao) botao.textContent = bloqueada ? 'Já liberei, tentar de novo' : 'Permitir câmera';
+  painel.hidden = false;
 }
 
 function esconderPainelPermissao() {
-  $('#painel-permissao').hidden = true;
+  const painel = $('#painel-permissao');
+  if (painel) painel.hidden = true;
 }
 
 // Consulta se a câmera está liberada, bloqueada ou ainda não foi pedida
@@ -45,7 +67,8 @@ async function estadoPermissao() {
   }
 }
 
-async function ligarCamera() {
+async function ligarCamera(evento) {
+  const veioDoBotao = !!evento; // true quando a pessoa tocou em "Permitir câmera"
   try {
     await camera.iniciarCamera(video);
     esconderPainelPermissao();
@@ -53,7 +76,11 @@ async function ligarCamera() {
   } catch (erro) {
     console.error(erro);
     if (erro.name === 'NotAllowedError') {
-      mostrarPainelPermissao((await estadoPermissao()) === 'denied');
+      const bloqueada = (await estadoPermissao()) === 'denied';
+      mostrarPainelPermissao(bloqueada || veioDoBotao);
+      if (veioDoBotao) ui.toast('Não foi possível abrir a câmera. Siga os passos abaixo.');
+    } else if (erro.name === 'NotReadableError') {
+      ui.avisoCamera('A câmera está sendo usada por outro app. Feche-o e tente de novo.');
     } else {
       ui.avisoCamera(erro.message || 'Não foi possível abrir a câmera.');
     }
@@ -68,14 +95,55 @@ async function abrirCamera() {
   }
   await ligarCamera();
 }
+
+// ---------- Atualização automática ----------
+let atualizacaoPendente = false;
+let recarregando = false;
+
+// Recarrega na hora se a pessoa estiver na câmera; senão, espera ela voltar para lá
+function aplicarAtualizacao() {
+  if (recarregando) return;
+  if (ui.telaAtual() === 'tela-camera' && $('#carregando').hidden) {
+    recarregando = true;
+    window.location.reload();
+  } else {
+    atualizacaoPendente = true;
+  }
+}
+
+function registrarServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+
+  // Na primeira instalação não precisa recarregar
+  const jaTinhaVersao = !!navigator.serviceWorker.controller;
+
+  navigator.serviceWorker
+    .register('serviceWorker.js')
+    .then((registro) => {
+      // Procura versão nova sempre que o app volta para a tela...
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) registro.update();
+      });
+      // ...e a cada 30 minutos com o app aberto
+      setInterval(() => registro.update(), 30 * 60 * 1000);
+    })
+    .catch((e) => console.warn('Service worker:', e));
+
+  // A versão nova assumiu: aplica a atualização
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (jaTinhaVersao) aplicarAtualizacao();
+  });
+}
+
 // Liga a câmera só quando a tela da câmera está visível
 ui.aoTrocarTela((id) => {
+  if (id === 'tela-camera' && atualizacaoPendente) return aplicarAtualizacao();
   if (id === 'tela-camera') abrirCamera();
   else camera.pararCamera(video);
 });
 
 // ---------- Fluxo da fotografia ----------
-// 1. Verifica pessoa  2. Decide planta ou animal  3. Identifica  4. Mostra resultado
+// 1. Verifica rosto  2. Decide planta ou animal  3. Identifica  4. Mostra resultado
 async function processarFoto(canvas) {
   if (!estado.modelosProntos) {
     ui.toast('Aguarde, o LCP ainda está carregando.');
@@ -93,14 +161,15 @@ async function processarFoto(canvas) {
     estado.canvasAtual = canvas;
     estado.blobAtual = await camera.canvasParaBlob(canvas);
 
+    // Analisa uma vez só e guarda (serve para o modo automático e para o resgate)
+    ui.mostrarCarregando('Analisando a foto...');
+    estado.analiseAnimal = await detector.analisarAnimal(canvas);
+
     let tipo = estado.modo;
-    let analise = null;
     if (tipo === 'auto') {
-      ui.mostrarCarregando('Analisando a foto...');
-      analise = await detector.analisarAnimal(canvas);
-      tipo = analise.probAnimal >= CONFIG.LIMIAR_ANIMAL ? 'animal' : 'planta';
+      tipo = estado.analiseAnimal.probAnimal >= LIMIAR_AUTO_ANIMAL ? 'animal' : 'planta';
     }
-    await identificar(tipo, analise);
+    await identificar(tipo);
   } catch (erro) {
     console.error(erro);
     ui.toast(erro.message || 'Algo deu errado. Tente novamente.');
@@ -109,31 +178,20 @@ async function processarFoto(canvas) {
   }
 }
 
-async function identificar(tipo, analise = null) {
+async function identificar(tipo) {
   ui.mostrarCarregando(tipo === 'planta' ? 'Identificando a planta...' : 'Identificando o animal...');
   try {
-    let resultado;
-    if (tipo === 'planta') {
-      const lista = await identificarPlanta(estado.blobAtual);
-      resultado = montarResultadoPlanta(lista);
-      if (resultado.reconhecido) {
-        ui.mostrarCarregando('Buscando descrição...');
-        resultado.resumo = await infoPlanta(resultado.nomeCientifico, resultado.todosNomes);
-        // Sem nome popular do Pl@ntNet: usa o título do artigo em português
-        if (resultado.resumo && resultado.nome === resultado.nomeCientifico) {
-          resultado.nome = resultado.resumo.titulo;
-        }
-            }
-    } else {
-      analise = analise || (await detector.analisarAnimal(estado.canvasAtual));
-      resultado = montarResultadoAnimal(analise);
-      if (resultado.reconhecido) {
-        ui.mostrarCarregando('Buscando descrição...');
-        resultado.resumo = await infoAnimal(resultado.nomeIngles, resultado.artigoGrupo);
-        // Nome em português da raça/espécie, só quando ela é bem clara
-        if (resultado.resumo && resultado.nomeComEspecie && !resultado.resumo.doGrupo) {
-          resultado.nome = resultado.resumo.titulo;
-        }      }
+    let resultado = tipo === 'planta' ? await resultadoPlanta() : await resultadoAnimal();
+
+    // Resgate: no automático, o Pl@ntNet não achou planta, mas pode ser um animal
+    if (
+      tipo === 'planta' &&
+      !resultado.reconhecido &&
+      estado.modo === 'auto' &&
+      estado.analiseAnimal?.probAnimal >= LIMIAR_RESGATE_ANIMAL
+    ) {
+      ui.mostrarCarregando('Não parece planta. Tentando como animal...');
+      resultado = await resultadoAnimal();
     }
 
     estado.resultadoAtual = resultado;
@@ -147,6 +205,24 @@ async function identificar(tipo, analise = null) {
   }
 }
 
+// ---------- Plantas ----------
+async function resultadoPlanta() {
+  const lista = await identificarPlanta(estado.blobAtual);
+  const resultado = montarResultadoPlanta(lista);
+  if (resultado.reconhecido) {
+    ui.mostrarCarregando('Buscando descrição...');
+    resultado.resumo = await infoPlanta(resultado.nomeCientifico, resultado.todosNomes);
+
+    // Nome popular: primeiro o do Pl@ntNet; se não houver, o da Wikipédia em português
+    const nomeWiki = resultado.resumo?.nomePopular;
+    const semNomePopular = !resultado.todosNomes?.length;
+    if (semNomePopular && nomeWiki && nomeWiki.toLowerCase() !== resultado.nomeCientifico.toLowerCase()) {
+      resultado.nome = nomeWiki;
+    }
+  }
+  return resultado;
+}
+
 function montarResultadoPlanta(lista) {
   if (!lista.length) {
     return {
@@ -156,24 +232,82 @@ function montarResultadoPlanta(lista) {
       subtitulo: 'Aproxime da folha ou da flor, com boa luz, e tente de novo.',
     };
   }
+
   const nomeDe = (p) => p.nomesPopulares[0] || p.nomeCientifico;
+  const generoDe = (p) => p.genero || p.nomeCientifico.split(' ')[0];
+
+  // Soma as chances de cada gênero (ex.: vários tipos de hibisco = gênero Hibiscus)
+  const somaPorGenero = {};
+  for (const p of lista) {
+    somaPorGenero[generoDe(p)] = (somaPorGenero[generoDe(p)] || 0) + p.confianca;
+  }
+
   const [melhor, ...outras] = lista;
+  const genero = generoDe(melhor);
+  const confiancaGenero = somaPorGenero[genero];
+
+  // Espécie em dúvida, mas o gênero é claro: mostra o gênero
+  const usarGenero = melhor.confianca < 0.3 && confiancaGenero >= 0.3 && confiancaGenero > melhor.confianca * 1.3;
+
+  if (usarGenero) {
+    return {
+      tipo: 'planta',
+      reconhecido: true,
+      nome: `Gênero ${genero}`,
+      nomeCientifico: genero,
+      todosNomes: [],
+      populares: [],
+      subtitulo: `Espécie mais provável: ${nomeDe(melhor)} (${melhor.nomeCientifico})`,
+      confianca: confiancaGenero,
+      alternativas: lista.slice(0, 4).map((p) => ({ nome: nomeDe(p), confianca: p.confianca })),
+    };
+  }
+
   return {
     tipo: 'planta',
     reconhecido: true,
     nome: nomeDe(melhor),
     nomeCientifico: melhor.nomeCientifico,
     todosNomes: melhor.nomesPopulares,
-    populares: melhor.nomesPopulares.slice(1, 5), // outros nomes, além do principal    subtitulo: [melhor.nomeCientifico, melhor.familia && `família ${melhor.familia}`].filter(Boolean).join(' · '),
+    populares: melhor.nomesPopulares.slice(1, 5),
+    subtitulo: [melhor.nomeCientifico, melhor.familia && `família ${melhor.familia}`].filter(Boolean).join(' · '),
     confianca: melhor.confianca,
-    alternativas: outras.map((p) => ({ nome: nomeDe(p), confianca: p.confianca })),
+    alternativas: outras.slice(0, 3).map((p) => ({ nome: nomeDe(p), confianca: p.confianca })),
   };
+}
+
+// ---------- Animais ----------
+async function resultadoAnimal() {
+  const analise = estado.analiseAnimal || (await detector.analisarAnimal(estado.canvasAtual));
+  estado.analiseAnimal = analise;
+
+  const resultado = montarResultadoAnimal(analise);
+  if (!resultado.reconhecido) return resultado;
+
+  ui.mostrarCarregando('Buscando descrição...');
+
+  // 1. Tenta o artigo da raça/espécie (ex.: "Dobermann")
+  let info = await infoAnimal(resultado.nomeIngles, null);
+  // 2. Se não existir, usa o artigo do grupo (ex.: "Cão")
+  if (!info) info = await infoAnimal('', resultado.artigoGrupo);
+
+  if (info) {
+    resultado.resumo = info;
+    // Nome popular em português da raça/espécie (ex.: "Dobermann", "Leão", "Arara")
+    if (!info.doGrupo && info.nomePopular) resultado.nome = info.nomePopular;
+  }
+  // Sem nome popular da raça/espécie: mostra o nome do grupo (ex.: "Cachorro"), nunca um nome em inglês sozinho
+  if (resultado.nome === resultado.nomeIngles) {
+    resultado.nome = `${resultado.nomeGrupo} (${resultado.nomeIngles})`;
+  }
+  return resultado;
 }
 
 function montarResultadoAnimal(analise) {
   const { grupo, especies, probAnimal } = analise;
+  const [melhor] = especies || [];
 
-  if (!grupo || probAnimal < 0.3) {
+  if (!grupo || !melhor || probAnimal < LIMIAR_MINIMO_ANIMAL) {
     return {
       tipo: 'animal',
       reconhecido: false,
@@ -182,22 +316,19 @@ function montarResultadoAnimal(analise) {
     };
   }
 
-  const [melhor] = especies;
   // Quanto da chance do grupo está na raça/espécie mais provável
-  const parcela = melhor ? melhor.confianca / grupo.confianca : 0;
-  const nomeComEspecie = parcela >= 0.5; // muito clara: mostra a raça/espécie como nome
-  const usarArtigoDaEspecie = parcela >= 0.25; // razoável: usa o artigo dela na descrição
+  const parcela = melhor.confianca / grupo.confianca;
+  const certeza = parcela >= 0.5 ? '' : ' provável';
 
   return {
     tipo: 'animal',
     reconhecido: true,
-    nome: nomeComEspecie ? melhor.nomeIngles : grupo.nome,
-    nomeIngles: usarArtigoDaEspecie ? melhor.nomeIngles : '',
-    nomeComEspecie,
+    // Sempre mostra a raça/espécie como nome (traduzida depois, se a Wikipédia tiver)
+    nome: melhor.nomeIngles,
+    nomeIngles: melhor.nomeIngles,
     artigoGrupo: grupo.artigo,
-    subtitulo: melhor
-      ? `${grupo.nome} · ${grupo.rotulo} mais provável: ${melhor.nomeIngles}`
-      : grupo.nome,
+    nomeGrupo: grupo.nome,
+    subtitulo: `${grupo.nome} · ${grupo.rotulo}${certeza} · em inglês: ${melhor.nomeIngles}`,
     confianca: grupo.confianca,
     alternativas: especies.slice(1).map((e) => ({
       nome: e.nomeIngles,
@@ -210,6 +341,7 @@ function limparFotoAtual() {
   estado.canvasAtual = null;
   estado.blobAtual = null;
   estado.resultadoAtual = null;
+  estado.analiseAnimal = null;
 }
 
 // ---------- Salvar e fotos salvas ----------
@@ -227,7 +359,8 @@ async function salvarResultado() {
       link: r.resumo?.link || '',
       populares: r.populares || [],
       extraRotulo: r.resumo?.extraRotulo || '',
-      extraTexto: r.resumo?.extraTexto || '',      descricao: $('#res-descricao').value.trim(),
+      extraTexto: r.resumo?.extraTexto || '',
+      descricao: ($('#res-descricao')?.value || '').trim(),
       imagem: estado.blobAtual,
     });
     ui.toast('Foto salva!');
@@ -255,20 +388,23 @@ async function abrirDetalhe(id) {
 // ---------- Eventos ----------
 function registrarEventos() {
   // Botão de tirar foto
-  $('#btn-capturar').addEventListener('click', () => {
+  aoClicar('#btn-capturar', () => {
     try {
       const canvas = camera.capturarFoto(video);
-      $('#flash').classList.remove('disparar');
-      void $('#flash').offsetWidth; // reinicia a animação
-      $('#flash').classList.add('disparar');
+      const flash = $('#flash');
+      if (flash) {
+        flash.classList.remove('disparar');
+        void flash.offsetWidth; // reinicia a animação
+        flash.classList.add('disparar');
+      }
       processarFoto(canvas);
     } catch (erro) {
       ui.toast(erro.message);
     }
   });
 
-  // Foto escolhida da galeria (útil para testar no computador)
-  $('#input-arquivo').addEventListener('change', async (evento) => {
+  // Foto escolhida da galeria
+  $('#input-arquivo')?.addEventListener('change', async (evento) => {
     const arquivo = evento.target.files[0];
     evento.target.value = '';
     if (!arquivo) return;
@@ -288,8 +424,8 @@ function registrarEventos() {
   });
 
   // Navegação
-  $('#btn-config').addEventListener('click', () => ui.irPara('tela-config'));
-  $('#btn-salvas').addEventListener('click', async () => {
+  aoClicar('#btn-config', () => ui.irPara('tela-config'));
+  aoClicar('#btn-salvas', async () => {
     await abrirSalvas();
     ui.irPara('tela-salvas');
   });
@@ -308,22 +444,22 @@ function registrarEventos() {
   );
 
   // Tela de resultado
-  $('#btn-salvar').addEventListener('click', salvarResultado);
-  $('#btn-descartar').addEventListener('click', () => {
+  aoClicar('#btn-salvar', salvarResultado);
+  aoClicar('#btn-descartar', () => {
     limparFotoAtual();
     ui.voltarParaCamera();
   });
-  $('#btn-trocar-tipo').addEventListener('click', () => {
+  aoClicar('#btn-trocar-tipo', () => {
     const novoTipo = estado.resultadoAtual?.tipo === 'planta' ? 'animal' : 'planta';
     identificar(novoTipo);
   });
 
   // Tela de detalhe
-  $('#btn-atualizar').addEventListener('click', async () => {
-    await banco.atualizarDescricao(estado.idDetalhe, $('#det-descricao').value.trim());
+  aoClicar('#btn-atualizar', async () => {
+    await banco.atualizarDescricao(estado.idDetalhe, ($('#det-descricao')?.value || '').trim());
     ui.toast('Descrição salva!');
   });
-  $('#btn-excluir').addEventListener('click', async () => {
+  aoClicar('#btn-excluir', async () => {
     if (!confirm('Excluir esta foto?')) return;
     await banco.excluirFoto(estado.idDetalhe);
     await abrirSalvas();
@@ -332,28 +468,21 @@ function registrarEventos() {
   });
 
   // Configurações
-  $('#btn-apagar-tudo').addEventListener('click', async () => {
+  aoClicar('#btn-apagar-tudo', async () => {
     if (!confirm('Apagar todas as fotos salvas? Isso não pode ser desfeito.')) return;
     await banco.apagarTudo();
     ui.toast('Todas as fotos foram apagadas.');
   });
 
-  // Aviso de pessoa
-  $('#btn-fechar-bloqueio').addEventListener('click', ui.esconderBloqueio);
-    // Botão do painel de permissão
-  $('#btn-permitir').addEventListener('click', ligarCamera);
+  // Aviso de rosto e painel de permissão
+  aoClicar('#btn-fechar-bloqueio', ui.esconderBloqueio);
+  aoClicar('#btn-permitir', ligarCamera);
 
   // Desliga a câmera quando o app vai para segundo plano
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) camera.pararCamera(video);
     else if (ui.telaAtual() === 'tela-camera') abrirCamera();
   });
-}
-
-function registrarServiceWorker() {
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('serviceWorker.js').catch((e) => console.warn('Service worker:', e));
-  }
 }
 
 // ---------- Início ----------
@@ -366,7 +495,8 @@ async function iniciar() {
   try {
     await detector.carregarModelos();
     estado.modelosProntos = true;
-    $('#btn-capturar').disabled = false;
+    const botao = $('#btn-capturar');
+    if (botao) botao.disabled = false;
   } catch (erro) {
     console.error(erro);
     ui.toast('Não foi possível carregar a IA. Verifique a internet e recarregue.', 6000);

@@ -1,11 +1,9 @@
-// ===== Módulo de IA no aparelho (TensorFlow.js) =====
-// - BlazeFace: detecta ROSTOS para bloquear a foto
-// - COCO-SSD: acha onde há pessoas, para procurar rostos pequenos ou distantes
-// - MobileNet: reconhece animais
-// Mãos, braços ou pernas sem rosto aparecendo NÃO bloqueiam a foto.
-// As bibliotecas tf, blazeface, cocoSsd e mobilenet vêm dos <script> no index.html.
 import { CONFIG } from './config.js';
 import { ULTIMA_CLASSE_ANIMAL, NOMES_ANIMAIS, GRUPOS } from './animais.js';
+
+// Limites com valor padrão: se faltarem no config.js, o bloqueio de rostos continua funcionando
+const LIMIAR_ROSTO = Number(CONFIG.LIMIAR_ROSTO) || 0.75;
+const LIMIAR_PESSOA = Number(CONFIG.LIMIAR_PESSOA) || 0.4;
 
 let modeloRosto = null;
 let modeloPessoa = null;
@@ -17,7 +15,7 @@ const TAMANHO_MINIMO_RECORTE = 40;
 // Carrega os três modelos ao mesmo tempo
 export async function carregarModelos() {
   [modeloRosto, modeloPessoa, modeloImagem] = await Promise.all([
-    blazeface.load({ maxFaces: 10, scoreThreshold: CONFIG.LIMIAR_ROSTO }),
+    blazeface.load({ maxFaces: 10, scoreThreshold: LIMIAR_ROSTO }),
     cocoSsd.load({ base: 'lite_mobilenet_v2' }),
     mobilenet.load({ version: 2, alpha: 1.0 }),
   ]);
@@ -26,7 +24,7 @@ export async function carregarModelos() {
 // Procura rostos numa imagem (canvas) e diz se achou algum confiável
 async function achouRosto(imagem) {
   const rostos = await modeloRosto.estimateFaces(imagem, false);
-  return rostos.some((r) => Number(r.probability?.[0] ?? r.probability) >= CONFIG.LIMIAR_ROSTO);
+  return rostos.some((r) => Number(r.probability?.[0] ?? r.probability) >= LIMIAR_ROSTO);
 }
 
 // Recorta um pedaço da foto, com uma margem em volta
@@ -51,7 +49,7 @@ export async function temRosto(canvas) {
 
   // 2. Rostos pequenos ou distantes: procura dentro de cada pessoa encontrada
   const pessoas = (await modeloPessoa.detect(canvas)).filter(
-    (d) => d.class === 'person' && d.score >= CONFIG.LIMIAR_PESSOA
+    (d) => d.class === 'person' && d.score >= LIMIAR_PESSOA
   );
 
   for (const pessoa of pessoas) {
