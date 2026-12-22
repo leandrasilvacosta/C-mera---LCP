@@ -2,7 +2,7 @@
   "name": "LCP — Identificador de Plantas e Animais",
   "short_name": "LCP",
   "description": "Identifique plantas, flores e animais pela câmera.",
-  "start_url": "./",
+  "start_url": "./camera.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

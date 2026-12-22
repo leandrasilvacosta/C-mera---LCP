@@ -32,7 +32,7 @@ function mostrarSucesso() {
 // ---------- QR Code para quem abre no computador ----------
 function gerarQrCode() {
   if (typeof qrcode === 'undefined') return; // biblioteca não carregou
-  const endereco = new URL('instalar.html', window.location.href).href;
+  const endereco = new URL('./', window.location.href).href;
   const codigo = qrcode(0, 'M');
   codigo.addData(endereco);
   codigo.make();

@@ -1,9 +1,9 @@
 
-const CACHE = 'lcp-v2';
+const CACHE = 'lcp-v3';
 const ARQUIVOS = [
   './',
     './index.html',
-  './instalar.html',
+  './camera.html',
   './styles/instalar.css',
   './app/instalar.js',
   './manifest.json',
