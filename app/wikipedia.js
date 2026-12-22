@@ -1,4 +1,3 @@
-
 const API_PT = 'https://pt.wikipedia.org/w/api.php';
 const API_EN = 'https://en.wikipedia.org/w/api.php';
 
@@ -167,6 +166,35 @@ export async function infoAnimal(nomeIngles, artigoGrupo) {
       extraTexto: habitat ? resumir(habitat, 500) : '',
       link: artigo.link,
       doGrupo,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Busca genérica por nome (usada pela IA de animais) ----------
+// nomes: lista de tentativas, ex.: ["Giraffa camelopardalis", "Girafa"]
+export async function infoPorNomes(nomes, tipo = 'animal') {
+  try {
+    const titulo = await acharTituloPt(nomes);
+    if (!titulo) return null;
+
+    const artigo = await lerArtigo(titulo);
+    if (!artigo) return null;
+
+    const { introducao, secoes } = separarSecoes(artigo.texto);
+    const ehAnimal = tipo === 'animal';
+    const extra = ehAnimal
+      ? textoDasSecoes(secoes, SECOES_ANIMAL)
+      : textoDasSecoes(secoes, SECOES_USOS) || frasesSobreUso(artigo.texto);
+
+    return {
+      titulo: artigo.titulo,
+      texto: resumir(introducao),
+      nomePopular: extrairNomePopular(introducao, artigo.titulo),
+      extraRotulo: ehAnimal ? 'Habitat e comportamento' : 'Para que serve',
+      extraTexto: extra ? resumir(extra, 500) : '',
+      link: artigo.link,
     };
   } catch {
     return null;

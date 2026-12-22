@@ -23,7 +23,7 @@ const TAMANHO_MINIMO_RECORTE = 40;
 
 // Carrega os três modelos ao mesmo tempo
 // Versão deste arquivo (aparece no console do navegador para conferir se a atualização chegou)
-export const VERSAO_DETECTOR = '6';
+export const VERSAO_DETECTOR = '7';
 console.info('LCP detector versão', VERSAO_DETECTOR);
 
 // Escolhe onde a IA faz as contas.

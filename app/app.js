@@ -1,7 +1,8 @@
 import * as camera from './camera.js';
 import * as detector from './detector.js';
 import { identificarPlanta } from './plantnet.js';
-import { infoPlanta, infoAnimal } from './wikipedia.js';
+import { infoPlanta, infoAnimal, infoPorNomes } from './wikipedia.js';
+import { identificarAnimalIA } from './animalIA.js';
 import * as banco from './storage.js';
 import * as ui from './interface.js';
 
@@ -219,12 +220,12 @@ async function resultadoAutomatico() {
 
   if (planta.reconhecido && planta.confianca >= LIMIAR_AUTO_PLANTA) return planta;
 
-  if (probAnimal >= LIMIAR_RESGATE_ANIMAL) {
-    ui.mostrarCarregando('Não parece planta. Identificando o animal...');
-    return resultadoAnimal();
-  }
+  // Não é planta (ou é incerta): pergunta à IA de animais
+  ui.mostrarCarregando('Não parece planta. Identificando o animal...');
+  const animal = await resultadoAnimal();
+  if (animal.reconhecido) return animal;
 
-  return planta; // planta com pouca confiança ou "não foi possível identificar"
+  return planta; // nem animal nem planta com segurança"
 }
 
 // ---------- Plantas ----------
@@ -299,7 +300,60 @@ function montarResultadoPlanta(lista) {
 }
 
 // ---------- Animais ----------
+// 1. Primeiro tenta a IA completa no servidor (conhece praticamente qualquer animal)
+// 2. Sem internet, sem chave ou com erro: usa a IA do celular (cerca de 400 animais)
 async function resultadoAnimal() {
+  try {
+    ui.mostrarCarregando('Identificando o animal...');
+    const ia = await identificarAnimalIA(estado.blobAtual);
+    if (!ia.e_animal || !ia.nome_popular) {
+      return {
+        tipo: 'animal',
+        reconhecido: false,
+        nome: 'Nenhum animal encontrado',
+        subtitulo: 'Não encontrei um animal nesta foto. Tente enquadrar melhor, com boa luz.',
+      };
+    }
+    return await montarResultadoAnimalIA(ia);
+  } catch (erro) {
+    console.warn('LCP: IA de animais indisponível, usando a IA do celular.', erro);
+    return resultadoAnimalLocal();
+  }
+}
+
+const primeiraMaiuscula = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
+
+async function montarResultadoAnimalIA(ia) {
+  const resultado = {
+    tipo: 'animal',
+    reconhecido: true,
+    nome: primeiraMaiuscula(ia.nome_popular),
+    populares: ia.outros_nomes || [],
+    subtitulo: [ia.nome_cientifico, ia.grupo].filter(Boolean).join(' · '),
+    confianca: ia.confianca,
+    alternativas: (ia.outras_possibilidades || []).map((o) => ({
+      nome: primeiraMaiuscula(o.nome_popular) + (o.nome_cientifico ? ` (${o.nome_cientifico})` : ''),
+      confianca: o.confianca,
+    })),
+  };
+
+  // Em dúvida: deixa claro que é uma aproximação
+  if (ia.confianca < 0.4) {
+    resultado.nome = `Parece com: ${resultado.nome}`;
+    resultado.subtitulo = `Não reconheci com certeza · ${resultado.subtitulo}`;
+  }
+
+  // Descrição da Wikipédia, buscando pelo nome científico e pelos nomes populares
+  ui.mostrarCarregando('Buscando descrição...');
+  resultado.resumo = await infoPorNomes(
+    [ia.nome_cientifico, ia.nome_popular, ...(ia.outros_nomes || [])],
+    'animal'
+  );
+  return resultado;
+}
+
+// Plano B: IA do próprio celular
+async function resultadoAnimalLocal() {
   const analise = estado.analiseAnimal || (await detector.analisarAnimal(estado.canvasAtual));
   estado.analiseAnimal = analise;
 
@@ -321,6 +375,11 @@ async function resultadoAnimal() {
   // Sem nome popular da raça/espécie: mostra o nome do grupo (ex.: "Cachorro"), nunca um nome em inglês sozinho
   if (resultado.nome === resultado.nomeIngles) {
     resultado.nome = `${resultado.nomeGrupo} (${resultado.nomeIngles})`;
+  }
+  // Em dúvida (o animal pode não estar na lista da IA do celular): avisa
+  if (resultado.confianca < 0.4) {
+    resultado.nome = `Parece com: ${resultado.nome}`;
+    resultado.subtitulo = `Não reconheci com certeza · ${resultado.subtitulo}`;
   }
   return resultado;
 }
@@ -517,7 +576,7 @@ async function iniciar() {
   registrarServiceWorker();
   abrirCamera(); // abre direto na câmera
 
-  ui.mostrarCarregando(`Preparando o LCP`);
+  ui.mostrarCarregando(`Preparando o LCP (versão ${detector.VERSAO_DETECTOR})...`);
   try {
     await detector.carregarModelos();
     estado.modelosProntos = true;
