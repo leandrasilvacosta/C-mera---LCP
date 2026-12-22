@@ -582,7 +582,7 @@ async function iniciar() {
   registrarServiceWorker();
   abrirCamera(); // abre direto na câmera
 
-  ui.mostrarCarregando(`Preparando o LCP (versão ${detector.VERSAO_DETECTOR})...`);
+  ui.mostrarCarregando(`Preparando o LCP...` );
   try {
     await detector.carregarModelos();
     estado.modelosProntos = true;
