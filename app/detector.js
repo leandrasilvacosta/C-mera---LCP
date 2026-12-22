@@ -1,6 +1,15 @@
 import { CONFIG } from './config.js';
 import { ULTIMA_CLASSE_ANIMAL, NOMES_ANIMAIS, GRUPOS } from './animais.js';
 
+// Categorias do modelo que indicam PLANTA (flores, frutas, legumes, vaso, cogumelos)
+// Usadas no modo automático para não confundir uma rosa com um animal
+const CLASSES_PLANTA = [
+  738, 883,                                    // vaso de planta, vaso de flores
+  936, 937, 938, 939, 940, 941, 942, 943, 944, 945, 946, 947, // legumes e verduras
+  948, 949, 950, 951, 952, 953, 954, 955, 956, 957,           // frutas
+  984, 985, 986, 987, 988, 989, 990, 991, 992, 993, 994, 995, 996, 997, 998, // flores, sementes, fungos
+];
+
 // Limites com valor padrão: se faltarem no config.js, o bloqueio de rostos continua funcionando
 const LIMIAR_ROSTO = Number(CONFIG.LIMIAR_ROSTO) || 0.75;
 const LIMIAR_PESSOA = Number(CONFIG.LIMIAR_PESSOA) || 0.4;
@@ -62,19 +71,48 @@ export async function temRosto(canvas) {
   return false;
 }
 
+// Lê as chances das 1000 categorias do modelo.
+// ATENÇÃO: o MobileNet versão 2 já devolve chances prontas (que somam 1).
+// Aplicar softmax de novo deixava tudo quase igual, e por isso o app sempre
+// escolhia "cachorro" (o grupo com mais categorias). Aqui só aplicamos softmax
+// quando a saída ainda não é uma lista de chances.
+async function probabilidadesDaImagem(canvas) {
+  const saida = modeloImagem.infer(canvas, false);
+  const brutos = await saida.data();
+
+  let soma = 0;
+  let minimo = Infinity;
+  for (const v of brutos) {
+    soma += v;
+    if (v < minimo) minimo = v;
+  }
+  const jaSaoChances = minimo >= 0 && Math.abs(soma - 1) < 0.05;
+
+  if (jaSaoChances) {
+    saida.dispose();
+    return brutos;
+  }
+  const chances = tf.softmax(saida);
+  const valores = await chances.data();
+  saida.dispose();
+  chances.dispose();
+  return valores;
+}
+
 // Analisa a foto olhando SÓ para as classes de animais.
 // 1. Soma as chances de cada grupo (ex.: todas as raças de cachorro = "Cachorro")
 // 2. Escolhe o grupo mais provável
 // 3. Dentro dele, lista as raças/espécies mais prováveis
 // Assim, objetos (caixa, mesa...) nunca aparecem como resultado de animal.
 export async function analisarAnimal(canvas) {
-  const probabilidades = tf.tidy(() => tf.softmax(modeloImagem.infer(canvas, false)));
-  const valores = await probabilidades.data();
-  probabilidades.dispose();
+  const valores = await probabilidadesDaImagem(canvas);
 
   // Chance total de ser algum animal
   let probAnimal = 0;
   for (let i = 0; i <= ULTIMA_CLASSE_ANIMAL; i++) probAnimal += valores[i];
+
+  // Chance de ser planta, flor ou fruto
+  const probPlanta = CLASSES_PLANTA.reduce((soma, i) => soma + valores[i], 0);
 
   // Chance de cada grupo
   const grupos = GRUPOS.map((grupo) => {
@@ -95,6 +133,7 @@ export async function analisarAnimal(canvas) {
 
   return {
     probAnimal,
+    probPlanta,
     grupo: {
       nome: melhorGrupo.nome,
       artigo: melhorGrupo.artigo,

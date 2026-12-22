@@ -11,10 +11,13 @@ const { $ } = ui;
 const video = $('#video');
 
 // ---------- Ajustes da identificação ----------
-// Modo automático: a partir desta chance (somando todos os animais), a foto é tratada como animal
-const LIMIAR_AUTO_ANIMAL = 0.3;
-// Se o Pl@ntNet não achar nada e houver pelo menos esta chance de animal, tenta como animal
-const LIMIAR_RESGATE_ANIMAL = 0.12;
+// Modo automático:
+// - animal "certo": chance de animal alta e bem maior que a de planta → vai direto para animal
+const LIMIAR_AUTO_ANIMAL_CERTO = 0.6;
+// - planta encontrada pelo Pl@ntNet com pelo menos esta confiança → é planta
+const LIMIAR_AUTO_PLANTA = 0.15;
+// - Pl@ntNet não achou planta e há pelo menos esta chance de animal → é animal
+const LIMIAR_RESGATE_ANIMAL = 0.2;
 // Abaixo desta chance total de animal, o modo Animal diz que não identificou
 const LIMIAR_MINIMO_ANIMAL = 0.15;
 
@@ -165,11 +168,7 @@ async function processarFoto(canvas) {
     ui.mostrarCarregando('Analisando a foto...');
     estado.analiseAnimal = await detector.analisarAnimal(canvas);
 
-    let tipo = estado.modo;
-    if (tipo === 'auto') {
-      tipo = estado.analiseAnimal.probAnimal >= LIMIAR_AUTO_ANIMAL ? 'animal' : 'planta';
-    }
-    await identificar(tipo);
+    await identificar(estado.modo); // 'auto', 'planta' ou 'animal'
   } catch (erro) {
     console.error(erro);
     ui.toast(erro.message || 'Algo deu errado. Tente novamente.');
@@ -179,20 +178,13 @@ async function processarFoto(canvas) {
 }
 
 async function identificar(tipo) {
-  ui.mostrarCarregando(tipo === 'planta' ? 'Identificando a planta...' : 'Identificando o animal...');
+  ui.mostrarCarregando(
+    tipo === 'planta' ? 'Identificando a planta...' : tipo === 'animal' ? 'Identificando o animal...' : 'Identificando...'
+  );
   try {
-    let resultado = tipo === 'planta' ? await resultadoPlanta() : await resultadoAnimal();
-
-    // Resgate: no automático, o Pl@ntNet não achou planta, mas pode ser um animal
-    if (
-      tipo === 'planta' &&
-      !resultado.reconhecido &&
-      estado.modo === 'auto' &&
-      estado.analiseAnimal?.probAnimal >= LIMIAR_RESGATE_ANIMAL
-    ) {
-      ui.mostrarCarregando('Não parece planta. Tentando como animal...');
-      resultado = await resultadoAnimal();
-    }
+    const resultado = tipo === 'auto' ? await resultadoAutomatico()
+      : tipo === 'planta' ? await resultadoPlanta()
+      : await resultadoAnimal();
 
     estado.resultadoAtual = resultado;
     ui.mostrarResultado(resultado, estado.blobAtual);
@@ -203,6 +195,38 @@ async function identificar(tipo) {
   } finally {
     ui.esconderCarregando();
   }
+}
+
+// ---------- Modo automático ----------
+// 1. Animal muito claro (e nada de planta na foto)? → animal
+// 2. Senão, pergunta ao Pl@ntNet, que é especialista em plantas (flores, árvores, folhas...)
+// 3. Pl@ntNet achou a planta? → planta
+// 4. Não achou, mas há chance razoável de animal? → animal
+async function resultadoAutomatico() {
+  const { probAnimal, probPlanta } = estado.analiseAnimal;
+
+  if (probAnimal >= LIMIAR_AUTO_ANIMAL_CERTO && probAnimal > probPlanta * 3) {
+    return resultadoAnimal();
+  }
+
+  ui.mostrarCarregando('Verificando se é planta...');
+  let planta = null;
+  try {
+    planta = await resultadoPlanta();
+  } catch (erro) {
+    // Sem internet ou erro no Pl@ntNet: se parece animal, segue como animal
+    if (probAnimal >= LIMIAR_RESGATE_ANIMAL) return resultadoAnimal();
+    throw erro;
+  }
+
+  if (planta.reconhecido && planta.confianca >= LIMIAR_AUTO_PLANTA) return planta;
+
+  if (probAnimal >= LIMIAR_RESGATE_ANIMAL) {
+    ui.mostrarCarregando('Não parece planta. Identificando o animal...');
+    return resultadoAnimal();
+  }
+
+  return planta; // planta com pouca confiança ou "não foi possível identificar"
 }
 
 // ---------- Plantas ----------
