@@ -23,10 +23,34 @@ const TAMANHO_MINIMO_RECORTE = 40;
 
 // Carrega os três modelos ao mesmo tempo
 // Versão deste arquivo (aparece no console do navegador para conferir se a atualização chegou)
-export const VERSAO_DETECTOR = '5';
+export const VERSAO_DETECTOR = '6';
 console.info('LCP detector versão', VERSAO_DETECTOR);
 
+// Escolhe onde a IA faz as contas.
+// A placa de vídeo (WebGL) de alguns celulares Android calcula com pouca precisão e
+// devolve resultados errados (era o que fazia tudo virar "cachorro" e a cobra virar "pessoa").
+// Por isso usamos o WebAssembly, que calcula no processador com precisão total e é rápido.
+// Se o WebAssembly não estiver disponível, usamos o processador comum (CPU).
+const CAMINHO_WASM = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@4.22.0/dist/';
+
+async function escolherMotor() {
+  try {
+    if (!tf.wasm) throw new Error('WebAssembly não carregou');
+    tf.wasm.setWasmPaths(CAMINHO_WASM);
+    const ok = await tf.setBackend('wasm');
+    if (!ok) throw new Error('WebAssembly recusado');
+  } catch (erro) {
+    console.warn('LCP: usando CPU no lugar do WebAssembly.', erro);
+    await tf.setBackend('cpu');
+  }
+  await tf.ready();
+  console.info('LCP: IA calculando com', tf.getBackend());
+}
+
+export const motorEmUso = () => tf.getBackend();
+
 export async function carregarModelos() {
+  await escolherMotor();
   [modeloRosto, modeloPessoa, modeloImagem] = await Promise.all([
     blazeface.load({ maxFaces: 10, scoreThreshold: LIMIAR_ROSTO }),
     cocoSsd.load({ base: 'lite_mobilenet_v2' }),
@@ -121,9 +145,10 @@ const maiorValor = (lista) => lista.reduce((m, v) => (v > m ? v : m), 0);
 async function probabilidadesDaImagem(canvas) {
   let valores = await lerChances(canvas);
 
-  // Uma foto real sempre tem alguma categoria se destacando (acima de 3%)
+  // Uma foto real sempre tem alguma categoria se destacando (acima de 3%).
+  // Se vier tudo "achatado", tenta uma vez no processador comum.
   if (maiorValor(valores) < 0.03 && tf.getBackend() !== 'cpu') {
-    console.warn('LCP: resultado achatado na placa de vídeo, trocando para CPU');
+    console.warn('LCP: resultado achatado, trocando para CPU');
     await tf.setBackend('cpu');
     await tf.ready();
     valores = await lerChances(canvas);

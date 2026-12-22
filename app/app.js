@@ -1,5 +1,3 @@
-// ===== Controlador principal do LCP =====
-// Liga a interface aos módulos de câmera, IA, APIs e armazenamento.
 import * as camera from './camera.js';
 import * as detector from './detector.js';
 import { identificarPlanta } from './plantnet.js';
@@ -339,7 +337,8 @@ function montarResultadoAnimal(analise) {
       tipo: 'animal',
       reconhecido: false,
       nome: 'Não foi possível identificar',
-      subtitulo: 'Tente enquadrar melhor o animal, com boa luz.',
+      // A linha de diagnóstico ajuda a descobrir o motivo, caso aconteça com um animal bem claro
+      subtitulo: `Tente enquadrar melhor o animal, com boa luz. (Diagnóstico: v${detector.VERSAO_DETECTOR} · ${detector.motorEmUso()} · animal ${Math.round((probAnimal || 0) * 100)}% · destaque ${Math.round((melhor?.confianca || 0) * 100)}%)`,
     };
   }
 
@@ -518,7 +517,7 @@ async function iniciar() {
   registrarServiceWorker();
   abrirCamera(); // abre direto na câmera
 
-  ui.mostrarCarregando(`Preparando o LCP (versão ${detector.VERSAO_DETECTOR})...`);
+  ui.mostrarCarregando(`Preparando o LCP`);
   try {
     await detector.carregarModelos();
     estado.modelosProntos = true;
