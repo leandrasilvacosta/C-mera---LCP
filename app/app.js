@@ -129,8 +129,11 @@ async function identificar(tipo, analise = null) {
       resultado = montarResultadoAnimal(analise);
       if (resultado.reconhecido) {
         ui.mostrarCarregando('Buscando descrição...');
-        resultado.resumo = await infoAnimal(resultado.nomeIngles);        if (resultado.resumo) resultado.nome = resultado.resumo.titulo; // nome em português
-      }
+        resultado.resumo = await infoAnimal(resultado.nomeIngles, resultado.artigoGrupo);
+        // Nome em português da raça/espécie, só quando ela é bem clara
+        if (resultado.resumo && resultado.nomeComEspecie && !resultado.resumo.doGrupo) {
+          resultado.nome = resultado.resumo.titulo;
+        }      }
     }
 
     estado.resultadoAtual = resultado;
@@ -168,8 +171,9 @@ function montarResultadoPlanta(lista) {
 }
 
 function montarResultadoAnimal(analise) {
-  const [melhor, ...outras] = analise.sugestoes;
-  if (!melhor || analise.probAnimal < 0.3) {
+  const { grupo, especies, probAnimal } = analise;
+
+  if (!grupo || probAnimal < 0.3) {
     return {
       tipo: 'animal',
       reconhecido: false,
@@ -177,14 +181,28 @@ function montarResultadoAnimal(analise) {
       subtitulo: 'Tente enquadrar melhor o animal, com boa luz.',
     };
   }
+
+  const [melhor] = especies;
+  // Quanto da chance do grupo está na raça/espécie mais provável
+  const parcela = melhor ? melhor.confianca / grupo.confianca : 0;
+  const nomeComEspecie = parcela >= 0.5; // muito clara: mostra a raça/espécie como nome
+  const usarArtigoDaEspecie = parcela >= 0.25; // razoável: usa o artigo dela na descrição
+
   return {
     tipo: 'animal',
     reconhecido: true,
-    nome: melhor.nomeIngles,
-    nomeIngles: melhor.nomeIngles,
-    subtitulo: `Nome em inglês: ${melhor.nomeIngles}`,
-    confianca: melhor.confianca,
-    alternativas: outras.map((s) => ({ nome: s.nomeIngles, confianca: s.confianca })),
+    nome: nomeComEspecie ? melhor.nomeIngles : grupo.nome,
+    nomeIngles: usarArtigoDaEspecie ? melhor.nomeIngles : '',
+    nomeComEspecie,
+    artigoGrupo: grupo.artigo,
+    subtitulo: melhor
+      ? `${grupo.nome} · ${grupo.rotulo} mais provável: ${melhor.nomeIngles}`
+      : grupo.nome,
+    confianca: grupo.confianca,
+    alternativas: especies.slice(1).map((e) => ({
+      nome: e.nomeIngles,
+      confianca: e.confianca / grupo.confianca,
+    })),
   };
 }
 

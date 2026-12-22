@@ -1,12 +1,15 @@
-
+// ===== Módulo de IA no aparelho (TensorFlow.js) =====
+// - BlazeFace: detecta ROSTOS para bloquear a foto
+// - COCO-SSD: acha onde há pessoas, para procurar rostos pequenos ou distantes
+// - MobileNet: reconhece animais
+// Mãos, braços ou pernas sem rosto aparecendo NÃO bloqueiam a foto.
+// As bibliotecas tf, blazeface, cocoSsd e mobilenet vêm dos <script> no index.html.
 import { CONFIG } from './config.js';
+import { ULTIMA_CLASSE_ANIMAL, NOMES_ANIMAIS, GRUPOS } from './animais.js';
 
 let modeloRosto = null;
 let modeloPessoa = null;
 let modeloImagem = null;
-
-// No MobileNet (ImageNet), as classes 0 a 397 são todas de animais
-const ULTIMA_CLASSE_ANIMAL = 397;
 
 // Recortes menores que isso (em pixels) são pequenos demais para ter um rosto reconhecível
 const TAMANHO_MINIMO_RECORTE = 40;
@@ -61,23 +64,46 @@ export async function temRosto(canvas) {
   return false;
 }
 
-// Calcula a chance de ser animal e devolve as melhores sugestões
+// Analisa a foto olhando SÓ para as classes de animais.
+// 1. Soma as chances de cada grupo (ex.: todas as raças de cachorro = "Cachorro")
+// 2. Escolhe o grupo mais provável
+// 3. Dentro dele, lista as raças/espécies mais prováveis
+// Assim, objetos (caixa, mesa...) nunca aparecem como resultado de animal.
 export async function analisarAnimal(canvas) {
-  const sugestoes = await modeloImagem.classify(canvas, 3);
-
-  // Soma as probabilidades de todas as classes de animais
   const probabilidades = tf.tidy(() => tf.softmax(modeloImagem.infer(canvas, false)));
   const valores = await probabilidades.data();
   probabilidades.dispose();
 
+  // Chance total de ser algum animal
   let probAnimal = 0;
   for (let i = 0; i <= ULTIMA_CLASSE_ANIMAL; i++) probAnimal += valores[i];
 
+  // Chance de cada grupo
+  const grupos = GRUPOS.map((grupo) => {
+    const indices = grupo.faixas.flatMap(([de, ate]) =>
+      Array.from({ length: ate - de + 1 }, (_, k) => de + k)
+    );
+    const confianca = indices.reduce((soma, i) => soma + valores[i], 0);
+    return { ...grupo, indices, confianca };
+  }).sort((a, b) => b.confianca - a.confianca);
+
+  const melhorGrupo = grupos[0];
+
+  // Raças/espécies mais prováveis dentro do grupo vencedor
+  const especies = melhorGrupo.indices
+    .map((i) => ({ nomeIngles: NOMES_ANIMAIS[i], confianca: valores[i] }))
+    .sort((a, b) => b.confianca - a.confianca)
+    .slice(0, 4);
+
   return {
     probAnimal,
-    sugestoes: sugestoes.map((s) => ({
-      nomeIngles: s.className.split(',')[0].trim(),
-      confianca: s.probability,
-    })),
+    grupo: {
+      nome: melhorGrupo.nome,
+      artigo: melhorGrupo.artigo,
+      rotulo: melhorGrupo.rotulo,
+      rotuloComArtigo: melhorGrupo.rotuloComArtigo,
+      confianca: melhorGrupo.confianca,
+    },
+    especies,
   };
 }

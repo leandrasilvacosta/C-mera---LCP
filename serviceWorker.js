@@ -1,5 +1,5 @@
 
-const CACHE = 'lcp-v5';
+const CACHE = 'lcp-v6';
 const ARQUIVOS = [
   './',
     './index.html',

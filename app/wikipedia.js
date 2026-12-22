@@ -1,3 +1,6 @@
+// ===== Módulo da Wikipédia: informações da espécie em português =====
+// Busca o artigo, separa "O que é" (resumo) e "Para que serve" (usos)
+// ou "Habitat e comportamento" (animais). Só o nome é enviado, nunca a foto.
 
 const API_PT = 'https://pt.wikipedia.org/w/api.php';
 const API_EN = 'https://en.wikipedia.org/w/api.php';
@@ -114,18 +117,25 @@ export async function infoPlanta(nomeCientifico, nomesPopulares = []) {
 }
 
 // ---------- Animais ----------
-// O modelo dá o nome em inglês: achamos o artigo equivalente em português
-export async function infoAnimal(nomeIngles) {
+// O modelo dá o nome em inglês da raça/espécie: achamos o artigo equivalente em português.
+// Se não existir (ou a raça for incerta), usa o artigo do grupo (ex.: "Cão").
+// O resultado traz doGrupo: true quando a descrição é do grupo, não da raça.
+export async function infoAnimal(nomeIngles, artigoGrupo) {
   try {
-    const dados = await consultar(API_EN, {
-      action: 'query',
-      redirects: '1',
-      prop: 'langlinks',
-      lllang: 'pt',
-      titles: nomeIngles,
-    });
-    const tituloPt = primeiraPagina(dados)?.langlinks?.[0]?.['*'];
-    const titulo = tituloPt || (await acharTituloPt([nomeIngles]));
+    let tituloPt = null;
+    if (nomeIngles) {
+      const dados = await consultar(API_EN, {
+        action: 'query',
+        redirects: '1',
+        prop: 'langlinks',
+        lllang: 'pt',
+        titles: nomeIngles,
+      });
+      tituloPt = primeiraPagina(dados)?.langlinks?.[0]?.['*'] || null;
+    }
+
+    const doGrupo = !tituloPt;
+    const titulo = tituloPt || artigoGrupo;
     if (!titulo) return null;
 
     const artigo = await lerArtigo(titulo);
@@ -140,6 +150,7 @@ export async function infoAnimal(nomeIngles) {
       extraRotulo: 'Habitat e comportamento',
       extraTexto: habitat ? resumir(habitat, 500) : '',
       link: artigo.link,
+      doGrupo,
     };
   } catch {
     return null;
