@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#1f7a4d">
+  <title>LCP — Identificador de Plantas e Animais</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="assets/lcp-redondo.png">
+  <link rel="apple-touch-icon" href="assets/lcp-redondo.png">
+  <link rel="stylesheet" href="styles/style.css">
+</head>
+
+<body>
+
+  <!-- ===== TELA 1: CÂMERA (abre direto aqui) ===== -->
+  <section id="tela-camera" class="tela ativa">
+    <video id="video" autoplay playsinline muted></video>
+    <div id="flash"></div>
+
+    <header class="barra-topo transparente">
+      <div class="marca">
+        <img src="assets/lcp.png" alt="Logo do LCP" class="logo-pequeno">
+        <span>LCP</span>
+      </div>
+      <button id="btn-config" class="btn-icone" aria-label="Configurações">⚙️</button>
+    </header>
+
+    <p id="aviso-camera" class="aviso" hidden></p>
+
+    <div class="modos" role="group" aria-label="O que você vai fotografar">
+      <button class="modo ativo" data-modo="auto">Automático</button>
+      <button class="modo" data-modo="planta">Planta / Flor</button>
+      <button class="modo" data-modo="animal">Animal</button>
+    </div>
+
+    <div class="barra-camera">
+      <label class="btn-redondo" aria-label="Escolher foto da galeria">
+        🖼️
+        <input id="input-arquivo" type="file" accept="image/*" hidden>
+      </label>
+      <button id="btn-capturar" class="btn-capturar" aria-label="Tirar foto" disabled></button>
+      <button id="btn-salvas" class="btn-redondo" aria-label="Fotos salvas">📁</button>
+    </div>
+  </section>
+
+  <!-- ===== TELA 2: RESULTADO ===== -->
+  <section id="tela-resultado" class="tela">
+    <header class="barra-topo">
+      <button class="btn-icone" data-acao="camera" aria-label="Voltar para a câmera">←</button>
+      <h1>Resultado</h1>
+      <span class="espaco"></span>
+    </header>
+    <div class="conteudo">
+      <img id="res-imagem" class="foto-grande" alt="Foto capturada">
+      <div class="cartao">
+        <span id="res-tipo" class="etiqueta"></span>
+        <h2 id="res-nome"></h2>
+        <p id="res-subtitulo" class="subtitulo"></p>
+        <p id="res-confianca" class="confianca"></p>
+
+        <details id="res-alternativas">
+          <summary>Outras possibilidades</summary>
+          <ul></ul>
+        </details>
+
+        <p id="res-resumo" class="resumo"></p>
+        <a id="res-link" href="#" target="_blank" rel="noopener" hidden>Ler mais na Wikipédia</a>
+      </div>
+
+      <div class="cartao">
+        <label for="res-descricao" class="rotulo">Sua descrição</label>
+        <textarea id="res-descricao" rows="3"
+          placeholder="Ex.: encontrei no quintal da minha avó, em Amontada."></textarea>
+      </div>
+
+      <div class="acoes">
+        <button id="btn-salvar" class="btn primario">Salvar foto</button>
+        <button id="btn-trocar-tipo" class="btn secundario"></button>
+        <button id="btn-descartar" class="btn texto">Descartar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== TELA 3: FOTOS SALVAS ===== -->
+  <section id="tela-salvas" class="tela">
+    <header class="barra-topo">
+      <button class="btn-icone" data-acao="voltar" aria-label="Voltar">←</button>
+      <h1>Fotos salvas</h1>
+      <span class="espaco"></span>
+    </header>
+    <div class="conteudo">
+      <p id="salvas-vazio" class="vazio" hidden>Você ainda não salvou nenhuma foto.</p>
+      <div id="grade-fotos" class="grade"></div>
+    </div>
+  </section>
+
+  <!-- ===== TELA 4: DETALHE DE UMA FOTO SALVA ===== -->
+  <section id="tela-detalhe" class="tela">
+    <header class="barra-topo">
+      <button class="btn-icone" data-acao="voltar" aria-label="Voltar">←</button>
+      <h1>Detalhes</h1>
+      <span class="espaco"></span>
+    </header>
+    <div class="conteudo">
+      <img id="det-imagem" class="foto-grande" alt="Foto salva">
+      <div class="cartao">
+        <span id="det-tipo" class="etiqueta"></span>
+        <h2 id="det-nome"></h2>
+        <p id="det-subtitulo" class="subtitulo"></p>
+        <p id="det-data" class="confianca"></p>
+        <p id="det-resumo" class="resumo"></p>
+        <a id="det-link" href="#" target="_blank" rel="noopener" hidden>Ler mais na Wikipédia</a>
+      </div>
+      <div class="cartao">
+        <label for="det-descricao" class="rotulo">Sua descrição</label>
+        <textarea id="det-descricao" rows="3"></textarea>
+      </div>
+      <div class="acoes">
+        <button id="btn-atualizar" class="btn primario">Salvar descrição</button>
+        <button id="btn-excluir" class="btn perigo">Excluir foto</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== TELA 5: CONFIGURAÇÕES ===== -->
+  <section id="tela-config" class="tela">
+    <header class="barra-topo">
+      <button class="btn-icone" data-acao="voltar" aria-label="Voltar">←</button>
+      <h1>Configurações</h1>
+      <span class="espaco"></span>
+    </header>
+    <div class="conteudo">
+      <ul class="lista-menu">
+        <li><button data-ir="tela-salvas">📁 Fotos salvas</button></li>
+        <li><button data-ir="tela-privacidade">🔒 Política de privacidade</button></li>
+        <li><button data-ir="tela-sobre">ℹ️ Sobre o app</button></li>
+        <li><button id="btn-apagar-tudo" class="perigo">🗑️ Apagar todas as fotos</button></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===== TELA 6: POLÍTICA DE PRIVACIDADE ===== -->
+  <section id="tela-privacidade" class="tela">
+    <header class="barra-topo">
+      <button class="btn-icone" data-acao="voltar" aria-label="Voltar">←</button>
+      <h1>Privacidade</h1>
+      <span class="espaco"></span>
+    </header>
+    <div class="conteudo texto-longo">
+      <h2>Política de privacidade</h2>
+      <p><strong>Fotos de pessoas.</strong> O LCP não identifica pessoas. Antes de qualquer análise, o próprio aparelho
+        verifica se há uma pessoa na foto. Se houver, a foto é descartada na hora, sem ser enviada nem salva.</p>
+      <p><strong>Onde ficam suas fotos.</strong> As fotos que você salva ficam apenas neste aparelho, dentro do
+        navegador. O LCP não tem servidor próprio e não cria conta de usuário.</p>
+      <p><strong>Identificação de plantas.</strong> Para identificar plantas e flores, a foto é enviada ao serviço
+        Pl@ntNet, que devolve o nome da espécie.</p>
+      <p><strong>Identificação de animais.</strong> A análise de animais é feita no próprio aparelho. A foto não sai
+        dele.</p>
+      <p><strong>Descrições.</strong> Para mostrar o resumo da espécie, o LCP consulta a Wikipédia usando apenas o nome
+        encontrado, nunca a foto.</p>
+      <p><strong>Apagar seus dados.</strong> Você pode excluir uma foto por vez ou todas de uma vez em Configurações.
+      </p>
+    </div>
+  </section>
+
+  <!-- ===== TELA 7: SOBRE ===== -->
+  <section id="tela-sobre" class="tela">
+    <header class="barra-topo">
+      <button class="btn-icone" data-acao="voltar" aria-label="Voltar">←</button>
+      <h1>Sobre</h1>
+      <span class="espaco"></span>
+    </header>
+    <div class="conteudo texto-longo centro">
+  <img src="assets/lcp-redondo.png" alt="Logo do LCP" class="logo-grande">
+  <h2>LCP</h2>
+  <p class="subtitulo">Versão 1.0</p>
+
+  <div class="historia">
+    <p>Fotografar sempre foi uma paixão. Mesmo com o pouco acesso de anos atrás, eu já enxergava os detalhes antes mesmo de congelar a imagem no tempo.</p>
+    <p>Com o passar do tempo, surgiu o LCP, sigla criada em homenagem ao nome e sobrenome da criadora, Leandra Costa. O foco sempre foi a natureza: suas cores, suas luzes, tudo.</p>
+    <p>O LCP é uma câmera dedicada a vocês que gostam de aprender coisas novas e são apaixonados por entender como funciona, como surgiu e para que serve cada ser da natureza.</p>
+    <p>A inspiração vem das próprias fotografias, tiradas por um simples celular. Se quiserem conhecer melhor, abaixo está o Instagram com o mural de fotografias do LCP.</p>
+    <p>Espero que gostem.</p>
+  </div>
+
+  <a href="https://instagram.com/lcph_otos" target="_blank" rel="noopener" class="btn primario">Mural de fotografias LCP</a>
+
+  <p class="assinatura">Atenciosamente,<br><strong>Leandra Costa | Libelula Tech</strong></p>
+</div>
+  </section>
+
+  <!-- ===== ELEMENTOS SOBREPOSTOS ===== -->
+  <div id="carregando" class="sobreposicao" hidden>
+    <div class="spinner"></div>
+    <p id="carregando-texto">Carregando...</p>
+  </div>
+
+  <div id="bloqueio" class="sobreposicao" hidden>
+    <div class="caixa-dialogo">
+      <div class="icone-grande"></div>
+      <h2>Foto bloqueada</h2>
+<p>Encontramos o rosto de uma pessoa na foto. O LCP não fotografa rostos, então a foto foi descartada. Mãos segurando plantas ou animais podem aparecer normalmente.</p>      <button id="btn-fechar-bloqueio" class="btn primario">Entendi</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- Bibliotecas de IA (TensorFlow.js) carregadas antes do app -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.1.0/dist/blazeface.min.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
+
+  <script type="module" src="app/app.js"></script>
+</body>
+
+</html>

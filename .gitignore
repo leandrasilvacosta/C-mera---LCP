@@ -1,0 +1,17 @@
+# ===== Arquivos secretos (NUNCA subir) =====
+.env
+.env.*
+*.key
+*.pem
+segredos/
+chaves/
+
+# ===== Netlify (pasta local de testes) =====
+.netlify/
+
+# ===== Dependências e lixo do sistema =====
+node_modules/
+.vscode/
+Thumbs.db
+.DS_Store
+desktop.ini

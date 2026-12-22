@@ -1,0 +1,6 @@
+# ===== Configuração do Netlify =====
+# O site é só HTML/CSS/JS (sem etapa de build).
+
+[build]
+  publish = "."
+  functions = "netlify/functions"

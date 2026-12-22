@@ -1,0 +1,505 @@
+/* ===== Variáveis de cor e base ===== */
+:root {
+  --verde: #1f7a4d;
+  --verde-escuro: #0f3d2e;
+  --verde-claro: #e6f4ec;
+  --texto: #1c2b24;
+  --texto-suave: #5b6b63;
+  --fundo: #f6f8f7;
+  --branco: #ffffff;
+  --perigo: #c0392b;
+  --raio: 14px;
+  --sombra: 0 4px 16px rgba(0, 0, 0, 0.08);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--texto);
+  background: var(--fundo);
+  overscroll-behavior: none;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ===== Sistema de telas ===== */
+.tela {
+  position: fixed;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tela.ativa {
+  display: flex;
+}
+
+.conteudo {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 16px calc(24px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ===== Barra do topo ===== */
+.barra-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+  background: var(--verde);
+  color: var(--branco);
+  z-index: 2;
+}
+
+.barra-topo h1 {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.barra-topo.transparente {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: linear-gradient(rgba(0, 0, 0, 0.55), transparent);
+}
+
+.marca {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+.logo-pequeno {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.btn-icone {
+  font-size: 1.4rem;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+}
+
+.espaco {
+  width: 42px;
+}
+
+/* ===== Tela da câmera ===== */
+#tela-camera {
+  background: #000;
+}
+
+#video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+#flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+#flash.disparar {
+  animation: flash 0.35s ease-out;
+}
+
+@keyframes flash {
+  from {
+    opacity: 0.85;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+.aviso {
+  position: absolute;
+  top: 40%;
+  left: 20px;
+  right: 20px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  padding: 16px;
+  border-radius: var(--raio);
+  text-align: center;
+  z-index: 2;
+  line-height: 1.4;
+}
+
+.modos {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(120px + env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  z-index: 2;
+}
+
+.modo {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 0.85rem;
+}
+
+.modo.ativo {
+  background: var(--verde);
+  font-weight: 600;
+}
+
+.barra-camera {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 18px 28px calc(24px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.6));
+  z-index: 2;
+}
+
+.btn-redondo {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  display: grid;
+  place-items: center;
+  font-size: 1.4rem;
+  cursor: pointer;
+}
+
+.btn-capturar {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: #fff;
+  border: 5px solid rgba(255, 255, 255, 0.45);
+  background-clip: padding-box;
+  transition: transform 0.1s;
+}
+
+.btn-capturar:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+/* ===== Cartões e conteúdo ===== */
+.foto-grande {
+  width: 100%;
+  max-height: 45vh;
+  object-fit: cover;
+  border-radius: var(--raio);
+  box-shadow: var(--sombra);
+}
+
+.cartao {
+  background: var(--branco);
+  border-radius: var(--raio);
+  padding: 16px;
+  box-shadow: var(--sombra);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cartao h2 {
+  font-size: 1.35rem;
+  text-transform: capitalize;
+}
+
+.etiqueta {
+  align-self: flex-start;
+  background: var(--verde-claro);
+  color: var(--verde);
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  text-transform: uppercase;
+}
+
+.subtitulo {
+  color: var(--texto-suave);
+  font-style: italic;
+}
+
+.confianca {
+  color: var(--texto-suave);
+  font-size: 0.9rem;
+}
+
+.resumo {
+  line-height: 1.5;
+  margin-top: 6px;
+}
+
+.cartao a {
+  color: var(--verde);
+  font-weight: 600;
+}
+
+details summary {
+  cursor: pointer;
+  color: var(--verde);
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+details ul {
+  margin: 8px 0 0 18px;
+  color: var(--texto-suave);
+  line-height: 1.6;
+}
+
+.rotulo {
+  font-weight: 600;
+}
+
+textarea {
+  width: 100%;
+  font: inherit;
+  padding: 10px;
+  border: 1px solid #cfd8d3;
+  border-radius: 10px;
+  resize: vertical;
+}
+
+textarea:focus {
+  outline: 2px solid var(--verde);
+  border-color: transparent;
+}
+
+/* ===== Botões ===== */
+.acoes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.btn {
+  padding: 14px;
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+.btn.primario {
+  background: var(--verde);
+  color: #fff;
+}
+
+.btn.secundario {
+  background: var(--verde-claro);
+  color: var(--verde);
+}
+
+.btn.texto {
+  color: var(--texto-suave);
+}
+
+.btn.perigo {
+  background: #fdecea;
+  color: var(--perigo);
+}
+
+/* ===== Grade de fotos salvas ===== */
+.grade {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.miniatura {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--sombra);
+}
+
+.miniatura img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.miniatura span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 6px 8px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+  color: #fff;
+  font-size: 0.8rem;
+  text-align: left;
+  text-transform: capitalize;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vazio {
+  text-align: center;
+  color: var(--texto-suave);
+  margin-top: 40px;
+}
+
+/* ===== Menu de configurações ===== */
+.lista-menu {
+  list-style: none;
+  background: var(--branco);
+  border-radius: var(--raio);
+  box-shadow: var(--sombra);
+  overflow: hidden;
+}
+
+.lista-menu li+li {
+  border-top: 1px solid #edf0ee;
+}
+
+.lista-menu button {
+  width: 100%;
+  text-align: left;
+  padding: 16px;
+  font-size: 1rem;
+}
+
+.lista-menu button.perigo {
+  color: var(--perigo);
+}
+
+.texto-longo {
+  line-height: 1.6;
+}
+
+.texto-longo h2 {
+  color: var(--verde-escuro);
+}
+
+.centro {
+  align-items: center;
+  text-align: center;
+}
+
+.logo-grande {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  object-fit: cover;
+  margin-top: 20px;
+}
+
+/* ===== Sobreposições ===== */
+.sobreposicao {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  color: #fff;
+  padding: 24px;
+}
+
+.sobreposicao[hidden] {
+  display: none;
+}
+
+.spinner {
+  width: 48px;
+  height: 48px;
+  border: 5px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: girar 0.9s linear infinite;
+}
+
+@keyframes girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.caixa-dialogo {
+  background: var(--branco);
+  color: var(--texto);
+  border-radius: var(--raio);
+  padding: 24px;
+  max-width: 340px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.icone-grande {
+  font-size: 3rem;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(150px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  background: rgba(20, 20, 20, 0.9);
+  color: #fff;
+  padding: 12px 18px;
+  border-radius: 999px;
+  z-index: 20;
+  max-width: 90%;
+  text-align: center;
+}
+
+.toast[hidden] {
+  display: none;
+}
+
+/* ===== Tela Sobre: história e assinatura ===== */
+.historia { text-align: left; display: flex; flex-direction: column; gap: 10px; }
+.centro .btn { text-decoration: none; width: 100%; text-align: center; }
+.assinatura { margin-top: 8px; color: var(--texto-suave); }

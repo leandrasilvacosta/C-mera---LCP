@@ -1,0 +1,95 @@
+/* ===== Página de instalação do LCP ===== */
+:root {
+  --verde-escuro: #0f3d2e;
+  --verde: #1f7a4d;
+  --lima: #7ed321;
+  --branco: #ffffff;
+  --texto-suave: #cfe3d8;
+  --raio: 16px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  min-height: 100vh;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--branco);
+  background: radial-gradient(circle at top, var(--verde) 0%, var(--verde-escuro) 65%);
+}
+
+.pagina {
+  max-width: 440px;
+  margin: 0 auto;
+  padding: calc(32px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* ===== Topo ===== */
+.topo { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.logo { width: 132px; height: 132px; border-radius: 50%; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35); }
+.topo h1 { font-size: 2.2rem; letter-spacing: 2px; }
+.slogan { color: var(--texto-suave); font-size: 1.05rem; }
+
+/* ===== Recursos ===== */
+.recursos { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.recursos li {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 14px 10px;
+  font-size: 0.9rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.recursos span { font-size: 1.6rem; }
+
+/* ===== Cartão de instalação ===== */
+.cartao-instalar {
+  background: var(--branco);
+  color: #1c2b24;
+  border-radius: var(--raio);
+  padding: 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+
+.botao {
+  display: block;
+  width: 100%;
+  padding: 16px;
+  border: none;
+  border-radius: 12px;
+  background: var(--lima);
+  color: #0b2a1f;
+  font: inherit;
+  font-size: 1.1rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+.botao:active { transform: scale(0.97); }
+
+.nota { color: #5b6b63; font-size: 0.85rem; margin-top: 8px; }
+.mensagem-ok { font-weight: 600; margin-bottom: 12px; }
+
+.instrucoes { text-align: left; background: #f1f7f3; border-radius: 12px; padding: 14px; line-height: 1.5; }
+.instrucoes h2 { font-size: 1rem; color: var(--verde-escuro); margin-bottom: 8px; }
+.instrucoes ol { padding-left: 20px; }
+.instrucoes p + p { margin-top: 8px; }
+
+.qrcode { display: flex; justify-content: center; margin-top: 12px; }
+.qrcode svg { width: 180px; height: 180px; }
+
+.link-secundario { color: var(--verde); font-size: 0.9rem; font-weight: 600; }
+
+[hidden] { display: none !important; }
+
+/* ===== Rodapé ===== */
+.rodape { text-align: center; color: var(--texto-suave); font-size: 0.85rem; display: flex; flex-direction: column; gap: 4px; }
